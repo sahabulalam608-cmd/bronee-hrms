@@ -1,5 +1,5 @@
 /**
- * BRONEE HRMS — employee portal API.
+ * BRONNE HRMS — employee portal API.
  *
  * Every attendance and payroll figure is computed on the server from the
  * stored records. The client never submits working hours.
@@ -8,29 +8,23 @@
 import { Hono } from 'hono';
 import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import {
-  LEAVE_ENTITLEMENT,
+  LEAVE_TYPES,
   SHIFT_BY_CODE,
+  TEAM_ROSTER_MAX_DAYS,
+  type LeaveType,
   type ShiftCode,
 } from '../../../shared/constants';
+import { clampSpan } from '../../../shared/dates';
+import { leaveBalanceRows, leaveNeedsDetail, leaveTakenRows } from '../../../shared/leave';
+import { isLatinOnly } from '../../../shared/text';
 import {
   addMinutesIso,
   bdDateKey,
   bdInstant,
-  evaluatePreClockIn,
   evaluateVerification,
-  isTooEarlyForPunchIn,
   scheduleFor,
   secondsBetween,
-  type VerificationOutcome,
 } from '../../../shared/attendance';
-import {
-  applyVerification,
-  closeOvertimeSession,
-  officeIpCheck,
-  readOfficeConfig,
-  runAutoAttendance,
-  type GpsFix,
-} from '../services/attendance';
 import { db } from '../db';
 import {
   attendanceSessions,
@@ -48,7 +42,6 @@ import {
 } from '../db/schema';
 import { requirePortal, requireSession } from '../middleware/auth';
 import { writeAudit } from '../services/audit';
-import { deleteDriveFile, readDriveFile, uploadProfilePhoto } from '../services/drive';
 import { sendMail } from '../services/email';
 import type { Env } from '../env';
 
@@ -105,20 +98,13 @@ employee.get('/dashboard', async (c) => {
   const lastRecord = todayRecords[0] ?? null;
   const lastBreak = [...breaks].sort((a, b) => b.startAt.localeCompare(a.startAt))[0] ?? null;
 
-  const approvedLeaves = await database.query.leaveApplications.findMany({
-    where: and(
-      eq(leaveApplications.employeeId, employeeId),
-      eq(leaveApplications.status, 'Approved'),
-    ),
+  const myLeaves = await database.query.leaveApplications.findMany({
+    where: eq(leaveApplications.employeeId, employeeId),
   });
-  const balance = Object.entries(LEAVE_ENTITLEMENT)
-    .map(([type, entitlement]) => {
-      const used = approvedLeaves
-        .filter((l) => l.leaveType === type)
-        .reduce((sum, l) => sum + l.totalDays, 0);
-      return { type, entitlement, used, remaining: Math.max(0, entitlement - used) };
-    })
-    .filter((b) => b.entitlement > 0);
+  const leave = {
+    balances: leaveBalanceRows(myLeaves),
+    taken: leaveTakenRows(myLeaves),
+  };
 
   return c.json({
     user: {
@@ -147,6 +133,7 @@ employee.get('/dashboard', async (c) => {
       scheduledStart: todayRecord?.scheduledStart ?? null,
       scheduledEnd: null,
       punchIn: todayRecord?.punchIn ?? null,
+      punchedIn: Boolean(todayRecord?.punchIn),
       clockOut: todayRecord?.clockOut ?? null,
       workingStart: todayRecord?.actualWorkingStart ?? null,
       working: Boolean(todayRecord?.actualWorkingStart && !todayRecord.clockOut),
@@ -179,9 +166,9 @@ employee.get('/dashboard', async (c) => {
       lastBreakStart: lastBreak?.startAt ?? null,
       lastBreakEnd: lastBreak?.endAt ?? null,
     },
+    leave,
     quickAccess: {
       pendingTasks: myTasks.filter((t) => t.status !== 'Complete').length,
-      leaveBalance: balance.reduce((sum, b) => sum + b.remaining, 0),
       upcomingDeadlines: myTasks
         .filter((t) => t.status !== 'Complete')
         .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
@@ -212,26 +199,19 @@ employee.get('/attendance', async (c) => {
   return c.json(summarise(filtered));
 });
 
-employee.post('/attendance/clock-in', async (c) => {
+/**
+ * Punch In — the timestamp is kept, the working timer stays stopped.
+ * The clock-in that follows verifies the location and starts the timer.
+ */
+employee.post('/attendance/punch-in', async (c) => {
   const database = db(c.env);
   const { employeeId } = c.get('user');
-  const body = (await c.req.json().catch(() => ({}))) as {
-    latitude?: number | null;
-    longitude?: number | null;
-    accuracy?: number | null;
-  };
-  const gps: GpsFix = {
-    latitude: body.latitude ?? null,
-    longitude: body.longitude ?? null,
-    accuracy: body.accuracy ?? null,
-  };
 
   const person = await database.query.employees.findFirst({ where: eq(employees.id, employeeId) });
   if (!person) return c.json({ error: 'NOT_FOUND', message: 'Employee not found.' }, 404);
 
   const today = bdDateKey(new Date());
   const schedule = scheduleFor(person.shiftCode as ShiftCode, today);
-  const punchIn = new Date().toISOString();
 
   const existing = await database.query.attendanceSessions.findFirst({
     where: and(eq(attendanceSessions.employeeId, employeeId), eq(attendanceSessions.workDate, today)),
@@ -242,58 +222,17 @@ employee.post('/attendance/clock-in', async (c) => {
       409,
     );
   }
-  if (existing?.punchIn) {
-    // A punch already exists. Before the shift starts that is the recorded
-    // pre-clock-in; once the shift has started the punch triggers the office
-    // verification straight away.
-    if (Date.parse(punchIn) < Date.parse(schedule.start)) {
-      return c.json(
-        {
-          error: 'PENDING',
-          message:
-            'Your pre-clock-in is already recorded. The system verifies you automatically when the shift starts.',
-        },
-        409,
-      );
-    }
-    const office = await readOfficeConfig(database);
-    const officeIpMatched = officeIpCheck(c.req.raw, office.officePublicIps);
-    const outcome = await applyVerification(
-      database,
-      existing,
-      schedule,
-      punchIn,
-      gps,
-      office,
-      officeIpMatched,
-    );
-    await writeAudit(database, {
-      actor: person.fullName,
-      actorRole: person.role as any,
-      action: 'attendance.clock-in',
-      entity: 'attendance',
-      entityId: existing.id,
-      after: outcome.result,
-      note: outcome.message,
-    });
-    return c.json({
-      record: existing,
-      verification: outcome.result,
-      method: outcome.method,
-      message: outcome.message,
-    });
-  }
-  if (isTooEarlyForPunchIn(schedule, punchIn)) {
+  if (existing?.punchIn && !existing.verificationCompletedAt) {
     return c.json(
-      {
-        error: 'TOO_EARLY',
-        message: 'You can punch in only 15 minutes before your scheduled shift starts.',
-      },
-      400,
+      { error: 'ALREADY_PUNCHED_IN', message: 'You have already punched in today.' },
+      409,
     );
   }
 
-  const preClockIn = Date.parse(punchIn) < Date.parse(schedule.start);
+  const punchIn = new Date().toISOString();
+  const minutesToStart = Math.round(
+    (new Date(schedule.start).getTime() - new Date(punchIn).getTime()) / 60_000,
+  );
 
   const record = {
     id: existing?.id ?? `att-${employeeId}-${today}`,
@@ -306,15 +245,14 @@ employee.post('/attendance/clock-in', async (c) => {
     verificationCompletedAt: null,
     verificationMethod: 'NONE',
     verificationResult: 'PENDING',
-    gpsLat: gps.latitude,
-    gpsLng: gps.longitude,
-    gpsAccuracy: gps.accuracy,
+    gpsLat: null,
+    gpsLng: null,
+    gpsAccuracy: null,
     officeIpMatch: null,
     clockOut: null,
-    overtimeStartedAt: null,
     totalWorkingSeconds: 0,
-    attendanceStatus: 'Pre-Clocked In',
-    lateStatus: 'Not Late',
+    attendanceStatus: 'Pending Review',
+    lateStatus: 'Pending Review',
     isManual: 0,
     hrReviewStatus: 'Not Reviewed',
     hrReviewNote: null,
@@ -327,23 +265,109 @@ employee.post('/attendance/clock-in', async (c) => {
     await database.insert(attendanceSessions).values(record);
   }
 
-  let outcome: VerificationOutcome;
-  if (preClockIn) {
-    // §6.2 — the punch timestamp is stored, no verification runs yet and the
-    // working timer does not start.
-    outcome = evaluatePreClockIn(schedule, punchIn);
-  } else {
-    const office = await readOfficeConfig(database);
-    const officeIpMatched = officeIpCheck(c.req.raw, office.officePublicIps);
-    outcome = await applyVerification(
-      database,
-      record as any,
-      schedule,
-      punchIn,
-      gps,
-      office,
-      officeIpMatched,
+  await writeAudit(database, {
+    actor: person.fullName,
+    actorRole: person.role as any,
+    action: 'attendance.punch-in',
+    entity: 'attendance',
+    entityId: record.id,
+    after: 'Punched In',
+    note: `Punched in at ${punchIn}. The working timer starts at the clock-in.`,
+  });
+
+  return c.json({
+    record,
+    message:
+      minutesToStart > 0
+        ? `Punched in. Your shift starts at ${schedule.start} — clock in then to verify and start the timer.`
+        : 'Punched in. Clock in now to verify your location and start the timer.',
+    scheduledStart: schedule.start,
+    minutesToStart,
+  });
+});
+
+employee.post('/attendance/clock-in', async (c) => {
+  const database = db(c.env);
+  const { employeeId } = c.get('user');
+  const body = (await c.req.json().catch(() => ({}))) as {
+    latitude?: number | null;
+    longitude?: number | null;
+    accuracy?: number | null;
+  };
+
+  const person = await database.query.employees.findFirst({ where: eq(employees.id, employeeId) });
+  if (!person) return c.json({ error: 'NOT_FOUND', message: 'Employee not found.' }, 404);
+
+  const today = bdDateKey(new Date());
+  const schedule = scheduleFor(person.shiftCode as ShiftCode, today);
+
+  const existing = await database.query.attendanceSessions.findFirst({
+    where: and(eq(attendanceSessions.employeeId, employeeId), eq(attendanceSessions.workDate, today)),
+  });
+  if (existing?.actualWorkingStart) {
+    return c.json(
+      { error: 'ALREADY_CLOCKED_IN', message: 'You have already clocked in today.' },
+      409,
     );
+  }
+  if (existing?.verificationCompletedAt) {
+    return c.json(
+      { error: 'PENDING', message: 'A clock-in is already recorded and awaiting verification.' },
+      409,
+    );
+  }
+  if (!existing?.punchIn) {
+    return c.json(
+      { error: 'PUNCH_REQUIRED', message: 'Punch in first, then clock in.' },
+      409,
+    );
+  }
+
+  const settings = await readSettings(database);
+  const officeIpMatched = await officeIpCheck(c.req.raw, settings.officePublicIps);
+
+  const punchIn = existing.punchIn ?? new Date().toISOString();
+  const outcome = evaluateVerification({
+    schedule,
+    punchIn,
+    verifiedAt: punchIn,
+    officeIpMatched,
+    gpsLat: body.latitude ?? null,
+    gpsLng: body.longitude ?? null,
+    gpsAccuracy: body.accuracy ?? null,
+    officeLat: settings.officeLat,
+    officeLng: settings.officeLng,
+  });
+
+  const record = {
+    id: existing?.id ?? `att-${employeeId}-${today}`,
+    employeeId,
+    workDate: today,
+    shiftCode: person.shiftCode,
+    scheduledStart: schedule.start,
+    punchIn,
+    actualWorkingStart: outcome.workingStart,
+    verificationCompletedAt: outcome.result === 'SUCCESS' ? punchIn : null,
+    verificationMethod: outcome.method,
+    verificationResult: outcome.result,
+    gpsLat: body.latitude ?? null,
+    gpsLng: body.longitude ?? null,
+    gpsAccuracy: body.accuracy ?? null,
+    officeIpMatch: officeIpMatched ? 1 : null,
+    clockOut: null,
+    totalWorkingSeconds: 0,
+    attendanceStatus: outcome.attendanceStatus,
+    lateStatus: outcome.lateStatus,
+    isManual: 0,
+    hrReviewStatus: 'Not Reviewed',
+    hrReviewNote: null,
+    createdAt: new Date().toISOString(),
+  };
+
+  if (existing) {
+    await database.update(attendanceSessions).set(record).where(eq(attendanceSessions.id, existing.id));
+  } else {
+    await database.insert(attendanceSessions).values(record);
   }
 
   await writeAudit(database, {
@@ -361,52 +385,6 @@ employee.post('/attendance/clock-in', async (c) => {
     verification: outcome.result,
     method: outcome.method,
     message: outcome.message,
-  });
-});
-
-/**
- * The automatic attendance step (§6.2 – §6.8).
- *
- * The client calls this every few seconds while the employee portal is open.
- * It performs the automatic clock in at the scheduled shift start and the
- * automatic clock out at the scheduled shift end.
- */
-employee.post('/attendance/tick', async (c) => {
-  const database = db(c.env);
-  const { employeeId } = c.get('user');
-  const body = (await c.req.json().catch(() => ({}))) as {
-    latitude?: number | null;
-    longitude?: number | null;
-    accuracy?: number | null;
-  };
-  const gps: GpsFix = {
-    latitude: body.latitude ?? null,
-    longitude: body.longitude ?? null,
-    accuracy: body.accuracy ?? null,
-  };
-
-  const person = await database.query.employees.findFirst({ where: eq(employees.id, employeeId) });
-  if (!person) return c.json({ error: 'NOT_FOUND', message: 'Employee not found.' }, 404);
-
-  const today = bdDateKey(new Date());
-  const schedule = scheduleFor(person.shiftCode as ShiftCode, today);
-  const record = await database.query.attendanceSessions.findFirst({
-    where: and(eq(attendanceSessions.employeeId, employeeId), eq(attendanceSessions.workDate, today)),
-  });
-
-  const office = await readOfficeConfig(database);
-  const officeIpMatched = officeIpCheck(c.req.raw, office.officePublicIps);
-  const at = new Date().toISOString();
-  const result = record
-    ? await runAutoAttendance(database, record, schedule, at, gps, office, officeIpMatched)
-    : { changed: null, message: 'No attendance change.', outcome: null };
-
-  return c.json({
-    record: record ?? null,
-    verification: record?.verificationResult ?? null,
-    method: record?.verificationMethod ?? null,
-    message: result.message,
-    changed: result.changed,
   });
 });
 
@@ -439,18 +417,15 @@ employee.post('/attendance/clock-out', async (c) => {
   const breakSeconds = todayBreaks
     .filter((b) => b.endAt)
     .reduce((sum, b) => sum + secondsBetween(b.startAt, b.endAt as string), 0);
-  // The regular shift ends when the approved overtime session starts. The
-  // break time is tracked on its own and never subtracted from the working
-  // counter.
-  const shiftEnd = record.overtimeStartedAt ?? clockOut;
-  const workingSeconds = Math.max(0, secondsBetween(record.actualWorkingStart, shiftEnd));
+  const workingSeconds = Math.max(
+    0,
+    secondsBetween(record.actualWorkingStart, clockOut) - breakSeconds,
+  );
 
   await database
     .update(attendanceSessions)
     .set({ clockOut, totalWorkingSeconds: workingSeconds })
     .where(eq(attendanceSessions.id, record.id));
-
-  await closeOvertimeSession(database, record, clockOut);
 
   const person = await database.query.employees.findFirst({ where: eq(employees.id, employeeId) });
   if (person) {
@@ -471,7 +446,6 @@ employee.post('/attendance/clock-out', async (c) => {
     message: 'Clocked out. Your working time for today is recorded.',
   });
 });
-
 
 /* ------------------------------------------------------------------ *
  * Breaks
@@ -584,6 +558,63 @@ employee.get('/roster', async (c) => {
   });
 });
 
+/**
+ * The team roster an employee may read — their own department, and never
+ * more than eight days at a time. The window is clamped on the server.
+ */
+employee.get('/team-roster', async (c) => {
+  const database = db(c.env);
+  const { employeeId } = c.get('user');
+  const today = bdDateKey(new Date());
+  const span = clampSpan(
+    c.req.query('from') ?? today,
+    c.req.query('to') ?? today,
+    TEAM_ROSTER_MAX_DAYS,
+  );
+
+  const me = await database.query.employees.findFirst({ where: eq(employees.id, employeeId) });
+  const allDepartments = await database.query.departments.findMany();
+  const departmentNameById = new Map(allDepartments.map((d) => [d.id, d.name]));
+  const published = await database.query.rosters.findMany({ where: eq(rosters.status, 'Published') });
+  const publishedIds = new Set(published.map((version) => version.id));
+  const allEntries = await database.query.rosterEntries.findMany();
+  const people = await database.query.employees.findMany();
+  const byId = new Map(people.map((person) => [person.id, person]));
+
+  const entries = allEntries.filter(
+    (entry) =>
+      publishedIds.has(entry.rosterId) &&
+      entry.date >= span.from &&
+      entry.date <= span.to &&
+      byId.get(entry.employeeId)?.departmentId === me?.departmentId,
+  );
+
+  const dates = [...new Set(entries.map((entry) => entry.date))].sort();
+  return c.json({
+    from: span.from,
+    to: span.to,
+    employeeName: me?.fullName ?? '',
+    departmentName: departmentNameById.get(me?.departmentId ?? '') ?? '',
+    days: dates.map((date) => ({
+      date,
+      entries: entries
+        .filter((entry) => entry.date === date)
+        .map((entry) => {
+          const person = byId.get(entry.employeeId);
+          return {
+            employeeId: entry.employeeId,
+            employeeName: person?.fullName ?? '',
+            employeeCode: person?.employeeId ?? '',
+            shiftCode: entry.shiftCode,
+            shiftName: SHIFT_BY_CODE[entry.shiftCode as ShiftCode]?.name ?? entry.shiftCode,
+            departmentName: departmentNameById.get(person?.departmentId ?? '') ?? '',
+          };
+        })
+        .sort((a, b) => a.employeeName.localeCompare(b.employeeName)),
+    })),
+  });
+});
+
 /* ------------------------------------------------------------------ *
  * Tasks
  * ------------------------------------------------------------------ */
@@ -646,13 +677,11 @@ employee.get('/leaves', async (c) => {
     where: eq(leaveApplications.employeeId, employeeId),
     orderBy: desc(leaveApplications.submittedAt),
   });
-  const balance = Object.entries(LEAVE_ENTITLEMENT).map(([type, entitlement]) => {
-    const used = applications
-      .filter((l) => l.status === 'Approved' && l.leaveType === type)
-      .reduce((sum, l) => sum + l.totalDays, 0);
-    return { type, entitlement, used, remaining: Math.max(0, entitlement - used) };
+  return c.json({
+    applications,
+    balance: leaveBalanceRows(applications),
+    taken: leaveTakenRows(applications),
   });
-  return c.json({ applications, balance });
 });
 
 employee.post('/leaves', async (c) => {
@@ -667,6 +696,28 @@ employee.post('/leaves', async (c) => {
   };
   if (!body.fromDate || !body.toDate || !body.reason) {
     return c.json({ error: 'BAD_REQUEST', message: 'Leave type, dates and reason are required.' }, 400);
+  }
+  const leaveType = (body.leaveType ?? '').trim();
+  if (!LEAVE_TYPES.includes(leaveType as LeaveType)) {
+    return c.json(
+      { error: 'BAD_REQUEST', field: 'leaveType', message: 'Choose a valid leave type.' },
+      400,
+    );
+  }
+  const reason = body.reason.trim();
+  if (leaveNeedsDetail(leaveType)) {
+    if (!reason) {
+      return c.json(
+        { error: 'BAD_REQUEST', field: 'reason', message: 'Write which leave this is before submitting.' },
+        400,
+      );
+    }
+    if (!isLatinOnly(reason)) {
+      return c.json(
+        { error: 'BAD_REQUEST', field: 'reason', message: 'This must be written in English.' },
+        400,
+      );
+    }
   }
   if (body.toDate < body.fromDate) {
     return c.json(
@@ -704,11 +755,11 @@ employee.post('/leaves', async (c) => {
     id: `lv-${Date.now().toString(36)}`,
     applicationId,
     employeeId,
-    leaveType: body.leaveType ?? 'Casual Leave',
+    leaveType,
     fromDate: body.fromDate,
     toDate: body.toDate,
     totalDays,
-    reason: body.reason,
+    reason,
     attachmentName: body.attachmentName ?? null,
     submittedAt: new Date().toISOString(),
     status: 'Pending' as const,
@@ -849,109 +900,6 @@ employee.get('/profile', async (c) => {
   return c.json(person);
 });
 
-employee.get('/profile/photo', async (c) => {
-  const database = db(c.env);
-  const person = await database.query.employees.findFirst({
-    where: eq(employees.id, c.get('user').employeeId),
-  });
-  if (!person?.profilePhotoKey) {
-    return c.json({ error: 'NOT_FOUND', message: 'No profile photo.' }, 404);
-  }
-  try {
-    const file = await readDriveFile(c.env, person.profilePhotoKey);
-    if (!file) return c.json({ error: 'NOT_FOUND', message: 'No profile photo.' }, 404);
-    return c.body(new Blob([file.data]), 200, {
-      'Content-Type': file.contentType,
-      'Cache-Control': 'private, max-age=60',
-    });
-  } catch {
-    return c.json({ error: 'DRIVE_UNAVAILABLE', message: 'The photo storage is not reachable.' }, 503);
-  }
-});
-
-employee.post('/profile/photo', async (c) => {
-  const database = db(c.env);
-  const { employeeId } = c.get('user');
-  const body = (await c.req.json().catch(() => ({}))) as {
-    fileName?: string;
-    contentType?: string;
-    data?: string;
-  };
-  if (!body.data || !body.contentType) {
-    return c.json({ error: 'BAD_REQUEST', message: 'A photo file is required.' }, 400);
-  }
-  if (!body.contentType.startsWith('image/')) {
-    return c.json({ error: 'BAD_REQUEST', message: 'Only an image can be uploaded.' }, 400);
-  }
-  // 5 MB of binary data, roughly 6.6 MB as base64.
-  if (body.data.length > 6_600_000) {
-    return c.json({ error: 'TOO_LARGE', message: 'The photo must be smaller than 5 MB.' }, 413);
-  }
-
-  const person = await database.query.employees.findFirst({ where: eq(employees.id, employeeId) });
-  if (!person) return c.json({ error: 'NOT_FOUND', message: 'Employee not found.' }, 404);
-
-  try {
-    // The previous photo is removed from the drive before the new one lands.
-    if (person.profilePhotoKey) {
-      await deleteDriveFile(c.env, person.profilePhotoKey);
-    }
-    const fileId = await uploadProfilePhoto(c.env, {
-      fileName: body.fileName ?? `profile-${employeeId}.jpg`,
-      contentType: body.contentType,
-      data: body.data,
-    });
-    await database
-      .update(employees)
-      .set({ profilePhotoKey: fileId })
-      .where(eq(employees.id, employeeId));
-    await writeAudit(database, {
-      actor: c.get('user').fullName,
-      actorRole: c.get('user').role,
-      action: 'employee.profile-photo',
-      entity: 'employee',
-      entityId: employeeId,
-      after: 'profile photo uploaded',
-    });
-    return c.json({ profilePhotoUrl: '/api/employee/profile/photo' });
-  } catch (err) {
-    return c.json(
-      {
-        error: 'DRIVE_UNAVAILABLE',
-        message: err instanceof Error ? err.message : 'The photo storage is not reachable.',
-      },
-      503,
-    );
-  }
-});
-
-employee.delete('/profile/photo', async (c) => {
-  const database = db(c.env);
-  const { employeeId } = c.get('user');
-  const person = await database.query.employees.findFirst({ where: eq(employees.id, employeeId) });
-  if (!person) return c.json({ error: 'NOT_FOUND', message: 'Employee not found.' }, 404);
-  if (person.profilePhotoKey) {
-    try {
-      await deleteDriveFile(c.env, person.profilePhotoKey);
-    } catch {
-      /* the row is cleared even when the drive is unreachable */
-    }
-  }
-  await database
-    .update(employees)
-    .set({ profilePhotoKey: null })
-    .where(eq(employees.id, employeeId));
-  await writeAudit(database, {
-    actor: c.get('user').fullName,
-    actorRole: c.get('user').role,
-    action: 'employee.profile-photo',
-    entity: 'employee',
-    entityId: employeeId,
-    after: 'profile photo removed',
-  });
-  return c.json({ profilePhotoUrl: null });
-});
-
 employee.post('/profile/correction', async (c) => {
   const database = db(c.env);
   const { employeeId } = c.get('user');
@@ -991,6 +939,25 @@ function summarise(records: Array<any>) {
       (r) => r.attendanceStatus === 'Pending Review' || r.attendanceStatus === 'Verification Failed',
     ).length,
   };
+}
+
+async function readSettings(database: any) {
+  const rows = (await database.query.companySettings.findMany()) as Array<{ key: string; value: string }>;
+  const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  return {
+    officePublicIps: (map.officePublicIps ?? '').split(',').map((ip: string) => ip.trim()).filter(Boolean),
+    officeLat: Number(map.officeLat ?? 23.8103),
+    officeLng: Number(map.officeLng ?? 90.4125),
+    geofenceRadiusM: Number(map.geofenceRadiusM ?? 50),
+  };
+}
+
+/** The office check runs on the public IP of the office connection. */
+async function officeIpCheck(request: Request, officeIps: string[]): Promise<boolean> {
+  if (!officeIps.length) return false;
+  const forwarded = request.headers.get('CF-Connecting-IP') ?? request.headers.get('X-Forwarded-For');
+  const ip = forwarded?.split(',')[0]?.trim();
+  return Boolean(ip && officeIps.includes(ip));
 }
 
 function toMinutes(value: string): number {

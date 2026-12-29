@@ -1,10 +1,10 @@
 /**
- * BRONEE HRMS — frontend API contract.
+ * BRONNE HRMS — frontend API contract.
  *
  * The web app never talks to the database directly. It talks to this
  * interface, which has two implementations:
  *   • `localAdapter` — a complete in-browser implementation of the same
- *     contract, seeded with real BRONEE data (demo / offline mode).
+ *     contract, seeded with real BRONNE data (demo / offline mode).
  *   • `httpAdapter` — talks to the Cloudflare Worker (`/api/*`).
  *
  * Swapping between them is a single environment switch, so the UI code is
@@ -24,8 +24,12 @@ import type {
   EmployeeDashboard,
   HrDashboard,
   LeaveApplication,
+  LeaveBalance,
+  LeaveTaken,
   Notification,
   OvertimeRequest,
+  PasswordResetTicket,
+  PunchInResult,
   RosterChangeRequest,
   RosterEntry,
   RosterSummary,
@@ -33,10 +37,8 @@ import type {
   SessionUser,
   SignupForm,
   Task,
-  VerificationMethod,
-  VerificationResult,
+  TeamRosterPayload,
 } from '@shared/types';
-import type { OtpChallenge } from '@shared/types';
 import type { DbShape, PendingSignup, SignupSheetRow, SyncLogEntry } from './db-types';
 
 export interface AttendanceSummary {
@@ -46,21 +48,6 @@ export interface AttendanceSummary {
   totalLate: number;
   totalOnLeave: number;
   totalPendingReview: number;
-}
-
-/**
- * The result of one automatic attendance tick (§6.2 – §6.8).
- *
- * The tick runs the automatic clock in at the shift start and the automatic
- * clock out at the shift end, so the employee never has to press a button for
- * either of them.
- */
-export interface AttendanceTickResult {
-  record: AttendanceRecord | null;
-  verification: VerificationResult | null;
-  method: VerificationMethod | null;
-  message: string;
-  changed: 'CLOCKED_IN' | 'CLOCKED_OUT' | null;
 }
 
 export interface RosterPayload {
@@ -94,18 +81,11 @@ export interface SyncStatus {
   errors: string[];
 }
 
-export interface LeaveBalance {
-  type: string;
-  entitlement: number;
-  used: number;
-  remaining: number;
-}
+export type { LeaveBalance, LeaveTaken };
 
 export interface ApiClient {
   /* ---------------- auth ---------------- */
   login(email: string, password: string): Promise<{ user: SessionUser; token: string }>;
-  requestSignupOtp(form: SignupForm): Promise<OtpChallenge>;
-  verifySignupOtp(email: string, code: string): Promise<{ verified: boolean }>;
   submitSignup(form: SignupForm): Promise<{ status: 'Pending' }>;
   requestPasswordReset(email: string): Promise<{ sent: boolean }>;
   resetPassword(email: string, code: string, password: string): Promise<{ ok: boolean }>;
@@ -115,25 +95,28 @@ export interface ApiClient {
   /* ---------------- employee ---------------- */
   employeeDashboard(): Promise<EmployeeDashboard>;
   employeeAttendance(month?: string): Promise<AttendanceSummary>;
+  /** Punch In — the timestamp is kept, the working timer stays stopped. */
+  punchIn(): Promise<PunchInResult>;
+  /** Clock In — verifies the location and starts the working timer. */
   clockIn(payload: {
     latitude?: number | null;
     longitude?: number | null;
     accuracy?: number | null;
   }): Promise<ClockInResult>;
-  /** Runs the automatic clock in and automatic clock out for today. */
-  attendanceTick(payload: {
-    latitude?: number | null;
-    longitude?: number | null;
-    accuracy?: number | null;
-  }): Promise<AttendanceTickResult>;
   clockOut(): Promise<ClockInResult>;
   startBreak(): Promise<{ break: BreakRecord }>;
   endBreak(): Promise<{ break: BreakRecord }>;
   employeeBreaks(month?: string): Promise<BreakRecord[]>;
   employeeRoster(): Promise<RosterPayload>;
+  /** The team roster — the employee's own department, eight days at most. */
+  employeeTeamRoster(from: string, to: string): Promise<TeamRosterPayload>;
   employeeTasks(): Promise<Task[]>;
   submitTask(taskId: string, payload: { submissionLink?: string; note?: string; fileName?: string }): Promise<Task>;
-  employeeLeaves(): Promise<{ applications: LeaveApplication[]; balance: LeaveBalance[] }>;
+  employeeLeaves(): Promise<{
+    applications: LeaveApplication[];
+    balance: LeaveBalance[];
+    taken: LeaveTaken[];
+  }>;
   submitLeave(payload: {
     leaveType: string;
     fromDate: string;
@@ -157,22 +140,13 @@ export interface ApiClient {
   markAllNotificationsRead(): Promise<void>;
   employeeProfile(): Promise<Employee>;
   submitProfileCorrection(payload: { field: string; currentValue: string; requestedValue: string; reason: string }): Promise<void>;
-  /** Uploads the profile photo — the file is kept in the company drive. */
-  uploadProfilePhoto(payload: {
-    fileName: string;
-    contentType: string;
-    /** The file as a base64 string (without the data url prefix). */
-    data: string;
-  }): Promise<{ profilePhotoUrl: string | null }>;
-  /** Removes the profile photo — the file is removed from the drive. */
-  removeProfilePhoto(): Promise<{ profilePhotoUrl: string | null }>;
-  /** The profile photo as a data url, or null when there is none. */
-  fetchProfilePhoto(): Promise<string | null>;
 
   /* ---------------- HR ---------------- */
   hrDashboard(): Promise<HrDashboard>;
   hrEmployees(): Promise<Employee[]>;
   updateEmployee(id: string, payload: Partial<Employee>): Promise<Employee>;
+  /** HR issues a one-time password reset code for an employee. */
+  hrResetPassword(employeeId: string, origin?: string): Promise<PasswordResetTicket>;
   hrSignups(): Promise<PendingSignup[]>;
   decideSignup(id: string, payload: { decision: 'approve' | 'decline'; note?: string; salary?: number }): Promise<PendingSignup>;
   hrDepartments(): Promise<Department[]>;
@@ -184,18 +158,13 @@ export interface ApiClient {
   hrRosterEntries(versionId: string): Promise<RosterEntry[]>;
   createRoster(payload: { startDate: string; endDate: string; assignments: Record<string, Record<string, string>> }): Promise<RosterSummary>;
   updateRoster(versionId: string, assignments: Record<string, Record<string, string>>): Promise<RosterSummary>;
-  /** Applies an update to an already published roster. */
-  updatePublishedRoster(
-    versionId: string,
-    assignments: Record<string, Record<string, string>>,
-  ): Promise<{ version: RosterSummary; notified: string[] }>;
   publishRoster(versionId: string, mode: 'now' | 'schedule', publishAt?: string): Promise<{ version: RosterSummary; notified: string[] }>;
   sendRosterUpdate(versionId: string, employeeId: string): Promise<{ notified: string[] }>;
   rosterConflicts(versionId: string): Promise<StaffingCheckRow[]>;
   rosterChangeLog(): Promise<import('@shared/types').RosterChangeLog[]>;
-  hrAttendance(month?: string): Promise<AttendanceSummary>;
+  hrAttendance(month?: string, from?: string, to?: string): Promise<AttendanceSummary>;
   reviewAttendance(id: string, payload: { action: string; note?: string }): Promise<AttendanceRecord>;
-  hrBreaks(month?: string): Promise<BreakRecord[]>;
+  hrBreaks(month?: string, from?: string, to?: string): Promise<BreakRecord[]>;
   hrLeaves(): Promise<LeaveApplication[]>;
   decideLeave(id: string, payload: { decision: 'approve' | 'decline'; note?: string }): Promise<LeaveApplication>;
   hrOvertime(): Promise<OvertimeRequest[]>;

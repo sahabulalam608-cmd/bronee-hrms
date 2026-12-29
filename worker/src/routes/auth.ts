@@ -1,5 +1,5 @@
 /**
- * BRONEE HRMS — authentication routes.
+ * BRONNE HRMS — authentication routes.
  */
 
 import { Hono } from 'hono';
@@ -17,7 +17,7 @@ import type { Env } from '../env';
 
 const auth = new Hono<{ Bindings: Env }>();
 
-const SESSION_COOKIE = 'bronee_session';
+const SESSION_COOKIE = 'bronne_session';
 
 auth.post('/login', async (c) => {
   const database = db(c.env);
@@ -72,115 +72,10 @@ auth.post('/login', async (c) => {
   return c.json({ token, user: sessionUser(employee) });
 });
 
-auth.post('/signup/otp', async (c) => {
-  const database = db(c.env);
-  const body = (await c.req.json().catch(() => ({}))) as {
-    email?: string;
-    employeeId?: string;
-    mobile?: string;
-    fullName?: string;
-    designation?: string;
-    reportingManager?: string;
-  };
-  const email = (body.email ?? '').trim().toLowerCase();
-  const employeeId = (body.employeeId ?? '').trim();
-  if (!email) {
-    return c.json({ error: 'BAD_REQUEST', message: 'An official email address is required.' }, 400);
-  }
-  // The mobile number must be eleven digits beginning with 01.
-  if (!isValidBdMobile(body.mobile ?? '')) {
-    return c.json(
-      { error: 'BAD_MOBILE', field: 'mobile', message: 'Enter an 11-digit mobile number starting with 01.' },
-      400,
-    );
-  }
-  // Registration details are recorded in English only.
-  for (const field of ['fullName', 'employeeId', 'designation', 'reportingManager'] as const) {
-    const value = body[field];
-    if (value && !isLatinOnly(value)) {
-      return c.json(
-        { error: 'BAD_REQUEST', field, message: 'This field only accepts English characters.' },
-        400,
-      );
-    }
-  }
-
-  const existingEmail = await database.query.employees.findFirst({ where: eq(employees.email, email) });
-  if (existingEmail) {
-    return c.json(
-      { error: 'DUPLICATE', field: 'email', message: 'This email address is already registered.' },
-      409,
-    );
-  }
-  if (employeeId) {
-    const existingId = await database.query.employees.findFirst({
-      where: eq(employees.employeeId, employeeId),
-    });
-    if (existingId) {
-      return c.json(
-        { error: 'DUPLICATE', field: 'employeeId', message: 'This employee ID is already registered.' },
-        409,
-      );
-    }
-  }
-
-  const code = randomOtp();
-  const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
-  await database.insert(otpCodes).values({
-    id: `otp-${randomToken(6)}`,
-    email,
-    codeHash: await hashPassword(code),
-    purpose: 'signup',
-    expiresAt,
-    consumed: 0,
-    createdAt: new Date().toISOString(),
-  });
-
-  await sendMail(c.env, {
-    to: email,
-    subject: 'Your BRONEE HRMS verification code',
-    text: `Your verification code is ${code}. It expires in 10 minutes. If you did not request this, ignore this email.`,
-  });
-
-  return c.json({ email, expiresAt });
-});
-
-auth.post('/signup/verify', async (c) => {
-  const database = db(c.env);
-  const body = (await c.req.json().catch(() => ({}))) as { email?: string; code?: string };
-  const email = (body.email ?? '').trim().toLowerCase();
-  const code = (body.code ?? '').trim();
-
-  const entry = await database.query.otpCodes.findFirst({
-    where: eq(otpCodes.email, email),
-  });
-  if (!entry || entry.purpose !== 'signup' || entry.consumed) {
-    return c.json({ error: 'NO_CHALLENGE', message: 'No verification is in progress for this email.' }, 400);
-  }
-  if (new Date(entry.expiresAt).getTime() < Date.now()) {
-    return c.json({ error: 'EXPIRED', message: 'The verification code has expired.' }, 400);
-  }
-  if (!(await verifyPassword(code, entry.codeHash))) {
-    return c.json({ error: 'BAD_CODE', message: 'That code is not correct.' }, 400);
-  }
-  return c.json({ verified: true });
-});
-
 auth.post('/signup', async (c) => {
   const database = db(c.env);
   const body = (await c.req.json().catch(() => ({}))) as Record<string, string>;
   const email = (body.email ?? '').trim().toLowerCase();
-
-  const entry = await database.query.otpCodes.findFirst({ where: eq(otpCodes.email, email) });
-  if (!entry || entry.purpose !== 'signup' || entry.consumed) {
-    return c.json(
-      { error: 'NO_CHALLENGE', message: 'Verify your email address before submitting.' },
-      400,
-    );
-  }
-  if (new Date(entry.expiresAt).getTime() < Date.now()) {
-    return c.json({ error: 'EXPIRED', message: 'The verification code has expired.' }, 400);
-  }
 
   const password = body.password ?? '';
   if (password.length < 8) {
@@ -224,7 +119,6 @@ auth.post('/signup', async (c) => {
     submittedAt,
     status: 'Pending',
   });
-  await database.update(otpCodes).set({ consumed: 1 }).where(eq(otpCodes.id, entry.id));
 
   // Every signup is mirrored to the Employee Signups sheet. A sheet failure
   // must not lose the application, so it is reported but never fatal.
@@ -282,7 +176,7 @@ auth.post('/password/forgot', async (c) => {
   });
   await sendMail(c.env, {
     to: email,
-    subject: 'Reset your BRONEE HRMS password',
+    subject: 'Reset your BRONNE HRMS password',
     text: `Your password reset code is ${code}. It expires in 10 minutes.`,
   });
   return c.json({ sent: true });
@@ -302,14 +196,36 @@ auth.post('/password/reset', async (c) => {
     return c.json({ error: 'WEAK_PASSWORD', message: 'Use at least 8 characters.' }, 400);
   }
 
-  const entry = await database.query.otpCodes.findFirst({ where: eq(otpCodes.email, email) });
-  if (!entry || entry.purpose !== 'reset' || entry.consumed) {
-    return c.json({ error: 'NO_CHALLENGE', message: 'No reset is in progress.' }, 400);
+  // every live reset for this account is checked, so an older code never
+  // blocks a newer one — and a code can only ever be spent once
+  const entries = await database.query.otpCodes.findMany({ where: eq(otpCodes.email, email) });
+  const live = entries.filter(
+    (entry) =>
+      entry.purpose === 'reset' &&
+      !entry.consumed &&
+      new Date(entry.expiresAt).getTime() >= Date.now(),
+  );
+  if (live.length === 0) {
+    const expired = entries.some((entry) => entry.purpose === 'reset' && !entry.consumed);
+    return c.json(
+      {
+        error: expired ? 'EXPIRED' : 'NO_CHALLENGE',
+        message: expired
+          ? 'The reset code has expired. Ask HR for a new one.'
+          : 'No reset is in progress.',
+      },
+      400,
+    );
   }
-  if (new Date(entry.expiresAt).getTime() < Date.now()) {
-    return c.json({ error: 'EXPIRED', message: 'The verification code has expired.' }, 400);
+
+  let matched: (typeof live)[number] | null = null;
+  for (const entry of live) {
+    if (await verifyPassword(code, entry.codeHash)) {
+      matched = entry;
+      break;
+    }
   }
-  if (!(await verifyPassword(code, entry.codeHash))) {
+  if (!matched) {
     return c.json({ error: 'BAD_CODE', message: 'That code is not correct.' }, 400);
   }
 
@@ -317,7 +233,9 @@ auth.post('/password/reset', async (c) => {
     .update(users)
     .set({ passwordHash: await hashPassword(password) })
     .where(eq(users.email, email));
-  await database.update(otpCodes).set({ consumed: 1 }).where(eq(otpCodes.id, entry.id));
+
+  // the code is spent the moment the password changes
+  await database.update(otpCodes).set({ consumed: 1 }).where(eq(otpCodes.id, matched.id));
 
   return c.json({ ok: true });
 });

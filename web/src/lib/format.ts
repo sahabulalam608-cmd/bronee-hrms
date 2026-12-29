@@ -4,12 +4,12 @@ import { CURRENCY } from '@shared/constants';
 
 export function formatMoney(amount: number): string {
   const sign = amount < 0 ? '-' : '';
-  return `${sign}${CURRENCY} ${Math.abs(Math.round(amount)).toLocaleString('en-US')}`;
+  return `${sign}${CURRENCY}${Math.abs(Math.round(amount)).toLocaleString('en-US')}`;
 }
 
 export function formatCompactMoney(amount: number): string {
   const abs = Math.abs(amount);
-  if (abs >= 100000) return `${amount < 0 ? '-' : ''}${CURRENCY} ${(abs / 1000).toFixed(0)}k`;
+  if (abs >= 100000) return `${amount < 0 ? '-' : ''}${CURRENCY}${(abs / 1000).toFixed(0)}k`;
   return formatMoney(amount);
 }
 

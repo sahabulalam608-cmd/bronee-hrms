@@ -1,5 +1,5 @@
 /**
- * BRONEE HRMS — HR & management API.
+ * BRONNE HRMS — HR & management API.
  *
  * Every sensitive operation is permission checked, validated and audited.
  * Sheets-sourced changes are validated before they are applied to D1.
@@ -9,6 +9,8 @@ import { Hono } from 'hono';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { ATTENDANCE_BONUS_TIERS, ROLE_PERMISSIONS, SHEETS, type Role } from '../../../shared/constants';
 import { bdDateKey, computePayroll } from '../../../shared/attendance';
+import { hashPassword, randomToken } from '../../../shared/crypto';
+import { resetExpiry, resetLink } from '../../../shared/password';
 import { db } from '../db';
 import {
   announcements,
@@ -22,6 +24,7 @@ import {
   employees,
   leaveApplications,
   notifications,
+  otpCodes,
   overtimeRequests,
   rosterChangeLog,
   rosterChangeRequests,
@@ -37,6 +40,7 @@ import {
 } from '../db/schema';
 import { requirePermission, requirePortal, requireSession } from '../middleware/auth';
 import { writeAudit } from '../services/audit';
+import { resetMailText } from '../services/password-reset';
 import { leaveTemplate, sendMail } from '../services/email';
 import {logSync, pushRoster, syncLeaveApplications, syncTaskManagement, updateSignupDecision } from '../services/sheets';
 import type { Env } from '../env';
@@ -184,6 +188,72 @@ hr.patch('/employees/:id', requirePermission('employee.edit'), async (c) => {
     after: String(patch.fullName ?? existing.fullName),
   });
   return c.json({ ...existing, ...patch });
+});
+
+/**
+ * HR resets an employee's password.
+ *
+ * A one-time code is issued for the employee. The employee uses it to set a
+ * new password, and only inside the next 30 minutes — after that the code is
+ * dead. Any older live code for the same account is retired first, so only
+ * one reset can be in flight at a time.
+ */
+hr.post('/employees/:id/password-reset', requirePermission('employee.edit'), async (c) => {
+  const database = db(c.env);
+  const { id } = c.req.param();
+  const body = (await c.req.json().catch(() => ({}))) as { origin?: string };
+
+  const person = await database.query.employees.findFirst({ where: eq(employees.id, id) });
+  if (!person) return c.json({ error: 'NOT_FOUND', message: 'Employee not found.' }, 404);
+
+  const email = person.email.trim().toLowerCase();
+  const account = await database.query.users.findFirst({ where: eq(users.email, email) });
+  if (!account) {
+    return c.json(
+      { error: 'NO_ACCOUNT', message: 'This employee has no account yet, so there is no password to reset.' },
+      400,
+    );
+  }
+
+  const code = randomToken(16);
+  const expiresAt = resetExpiry();
+  // the mail carries the link the employee opens to set the new password
+  const link = resetLink(body.origin ?? c.env.APP_ORIGIN ?? '', email, code);
+
+  const previous = await database.query.otpCodes.findMany({ where: eq(otpCodes.email, email) });
+  for (const entry of previous) {
+    if (entry.purpose === 'reset' && !entry.consumed) {
+      await database.update(otpCodes).set({ consumed: 1 }).where(eq(otpCodes.id, entry.id));
+    }
+  }
+
+  await database.insert(otpCodes).values({
+    id: `otp-${randomToken(6)}`,
+    email,
+    codeHash: await hashPassword(code),
+    purpose: 'reset',
+    expiresAt,
+    consumed: 0,
+    createdAt: new Date().toISOString(),
+  });
+
+  await writeAudit(database, {
+    actor: c.get('user').fullName,
+    actorRole: c.get('user').role,
+    action: 'employee.password.reset',
+    entity: 'employee',
+    entityId: id,
+    after: 'Reset link issued',
+    note: `Valid until ${expiresAt}`,
+  });
+
+  await sendMail(c.env, {
+    to: email,
+    subject: 'Reset your BRONNE HRMS password',
+    text: resetMailText(link, expiresAt),
+  });
+
+  return c.json({ email, code, expiresAt, link });
 });
 
 /* ------------------------------------------------------------------ *
@@ -530,81 +600,6 @@ hr.patch('/rosters/:id', requirePermission('roster.edit'), async (c) => {
   return c.json(roster);
 });
 
-hr.post('/rosters/:id/update', requirePermission('roster.publish'), async (c) => {
-  const database = db(c.env);
-  const body = (await c.req.json().catch(() => ({}))) as {
-    assignments?: Record<string, Record<string, string>>;
-  };
-  const roster = await database.query.rosters.findFirst({ where: eq(rosters.id, c.req.param('id')!) });
-  if (!roster) return c.json({ error: 'NOT_FOUND', message: 'Roster not found.' }, 404);
-  if (roster.status !== 'Published') {
-    return c.json(
-      { error: 'LOCKED', message: 'Only a published roster can be updated. Edit the draft instead.' },
-      409,
-    );
-  }
-
-  const entries = await database.query.rosterEntries.findMany({
-    where: eq(rosterEntries.rosterId, roster.id),
-  });
-  const assignments = body.assignments ?? {};
-  const notified: string[] = [];
-
-  for (const entry of entries) {
-    const next = assignments[entry.employeeId]?.[entry.date];
-    if (!next || next === entry.shiftCode) continue;
-    const person = await database.query.employees.findFirst({
-      where: eq(employees.id, entry.employeeId),
-    });
-    await database
-      .update(rosterEntries)
-      .set({ shiftCode: next, changed: 1 })
-      .where(eq(rosterEntries.id, entry.id));
-    await database.insert(rosterChangeLog).values({
-      id: `rcl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-      rosterId: roster.id,
-      rosterVersion: roster.version,
-      employeeId: entry.employeeId,
-      previousShift: entry.shiftCode,
-      updatedShift: next,
-      changedBy: c.get('user').fullName,
-      changedAt: new Date().toISOString(),
-      publishStatus: 'Updated',
-      notificationStatus: 'Sent',
-    });
-    if (!notified.includes(entry.employeeId)) notified.push(entry.employeeId);
-    await notify(
-      database,
-      entry.employeeId,
-      'Roster updated',
-      `Your shift for ${entry.date} is now ${next}.`,
-      'Roster Update',
-      'roster',
-    );
-    void person;
-  }
-
-  await database
-    .update(rosters)
-    .set({
-      publishedAt: new Date().toISOString(),
-      publishedBy: c.get('user').fullName,
-      notificationSent: notified.length ? 1 : 0,
-    })
-    .where(eq(rosters.id, roster.id));
-
-  await writeAudit(database, {
-    actor: c.get('user').fullName,
-    actorRole: c.get('user').role,
-    action: 'roster.update',
-    entity: 'roster',
-    entityId: roster.id,
-    after: `published roster updated, ${notified.length} notified`,
-  });
-
-  return c.json({ version: { ...roster, status: 'Published' }, notified });
-});
-
 hr.post('/rosters/:id/publish', requirePermission('roster.publish'), async (c) => {
   const database = db(c.env);
   const body = (await c.req.json().catch(() => ({}))) as { mode?: 'now' | 'schedule'; publishAt?: string };
@@ -793,12 +788,34 @@ hr.post('/roster-requests/:id', requirePermission('roster.view'), async (c) => {
 hr.get('/attendance', requirePermission('attendance.view'), async (c) => {
   const database = db(c.env);
   const month = c.req.query('month') ?? bdDateKey(new Date()).slice(0, 7);
+  const from = c.req.query('from');
+  const to = c.req.query('to');
   const records = await database.query.attendanceSessions.findMany({
     orderBy: desc(attendanceSessions.workDate),
   });
-  const filtered = records.filter((r) => r.workDate.startsWith(month));
+  const filtered =
+    from && to
+      ? records.filter((r) => r.workDate >= from && r.workDate <= to)
+      : records.filter((r) => r.workDate.startsWith(month));
+
+  const people = await database.query.employees.findMany();
+  const byId = new Map(people.map((person) => [person.id, person]));
+  const allDepartments = await database.query.departments.findMany();
+  const departmentNameById = new Map(allDepartments.map((d) => [d.id, d.name]));
+  const withPeople = filtered.map((r) => {
+    const person = byId.get(r.employeeId);
+    return {
+      ...r,
+      employeeName: person?.fullName ?? '',
+      employeeCode: person?.employeeId ?? '',
+      departmentName: departmentNameById.get(person?.departmentId ?? '') ?? '',
+      designation: person?.designation ?? '',
+      email: person?.email ?? '',
+    };
+  });
+
   return c.json({
-    records: filtered,
+    records: withPeople,
     totalPresent: filtered.filter((r) => r.attendanceStatus === 'Verified').length,
     totalAbsent: filtered.filter((r) => r.attendanceStatus === 'Absent').length,
     totalLate: filtered.filter((r) => r.lateStatus === 'Late').length,
@@ -870,8 +887,31 @@ hr.post('/attendance/:id/review', requirePermission('attendance.review'), async 
 hr.get('/breaks', requirePermission('break.view'), async (c) => {
   const database = db(c.env);
   const month = c.req.query('month') ?? bdDateKey(new Date()).slice(0, 7);
+  const from = c.req.query('from');
+  const to = c.req.query('to');
   const rows = await database.query.breakSessions.findMany({ orderBy: desc(breakSessions.startAt) });
-  return c.json(rows.filter((r) => r.workDate.startsWith(month)));
+  const filtered =
+    from && to
+      ? rows.filter((r) => r.workDate >= from && r.workDate <= to)
+      : rows.filter((r) => r.workDate.startsWith(month));
+
+  const people = await database.query.employees.findMany();
+  const byId = new Map(people.map((person) => [person.id, person]));
+  const allDepartments = await database.query.departments.findMany();
+  const departmentNameById = new Map(allDepartments.map((d) => [d.id, d.name]));
+  return c.json(
+    filtered.map((r) => {
+      const person = byId.get(r.employeeId);
+      return {
+        ...r,
+        employeeName: person?.fullName ?? '',
+        employeeCode: person?.employeeId ?? '',
+        departmentName: departmentNameById.get(person?.departmentId ?? '') ?? '',
+        designation: person?.designation ?? '',
+        email: person?.email ?? '',
+      };
+    }),
+  );
 });
 
 hr.get('/leaves', requirePermission('leave.view'), async (c) => {
@@ -1485,13 +1525,13 @@ async function readSettings(database: any) {
   const rows = (await database.query.companySettings.findMany()) as Array<{ key: string; value: string }>;
   const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
   return {
-    companyName: map.companyName ?? 'BRONEE Limited',
+    companyName: map.companyName ?? 'BRONNE Limited',
     timezone: map.timezone ?? 'Asia/Dhaka',
     officePublicIps: (map.officePublicIps ?? '').split(',').map((ip: string) => ip.trim()).filter(Boolean),
     officeLat: Number(map.officeLat ?? 23.8103),
     officeLng: Number(map.officeLng ?? 90.4125),
     geofenceRadiusM: Number(map.geofenceRadiusM ?? 50),
-    otRatePerHour: Number(map.otRatePerHour ?? 70),
+    otRatePerHour: Number(map.otRatePerHour ?? 200),
     payrollApprovedBy: map.payrollApprovedBy ?? '',
     lateGraceMinutes: Number(map.lateGraceMinutes ?? 1),
   };

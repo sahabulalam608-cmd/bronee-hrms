@@ -8,11 +8,14 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      // The registration is done by the app itself (see src/main.tsx), so the
+      // page can reload itself as soon as a new service worker takes over.
+      injectRegister: false,
       includeAssets: ['favicon.svg', 'logo.png', 'icons/icon-192.png', 'icons/icon-512.png'],
       manifest: {
-        name: 'BRONEE HRMS',
-        short_name: 'BRONEE HRMS',
-        description: 'BRONEE Limited — Employee & Workforce Management Platform',
+        name: 'BRONNE HRMS',
+        short_name: 'BRONNE HRMS',
+        description: 'BRONNE Limited — Employee & Workforce Management Platform',
         theme_color: '#5b21b6',
         background_color: '#f5f6fa',
         display: 'standalone',
@@ -28,11 +31,16 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,svg,webp,woff2}'],
         navigateFallback: '/index.html',
+        // A new build takes over at once and claims the open tabs, so a
+        // reload always brings the latest version.
+        skipWaiting: true,
+        clientsClaim: true,
+        cleanupOutdatedCaches: true,
         runtimeCaching: [
           {
             urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
             handler: 'NetworkFirst',
-            options: { cacheName: 'bronee-api', networkTimeoutSeconds: 8, expiration: { maxEntries: 80, maxAgeSeconds: 60 * 60 } },
+            options: { cacheName: 'bronne-api', networkTimeoutSeconds: 8, expiration: { maxEntries: 80, maxAgeSeconds: 60 * 60 } },
           },
         ],
       },
@@ -49,10 +57,17 @@ export default defineConfig({
     cssCodeSplit: true,
     rollupOptions: {
       output: {
-        manualChunks: {
-          react: ['react', 'react-dom', 'react-router-dom'],
-          charts: ['recharts'],
-          motion: ['framer-motion'],
+        // Rolldown (Vite 8) only accepts the function form of manualChunks.
+        manualChunks(id: string) {
+          if (!id.includes('node_modules')) return undefined;
+          if (/[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom)[\\/]/.test(id)) {
+            return 'react';
+          }
+          if (id.includes('node_modules/recharts') || id.includes('node_modules/d3-')) return 'charts';
+          if (id.includes('node_modules/framer-motion') || id.includes('node_modules/motion')) {
+            return 'motion';
+          }
+          return undefined;
         },
       },
     },

@@ -1,38 +1,42 @@
-name = "bronee-hrms-api"
+name = "bronne-hrms-api"
 main = "src/index.ts"
 compatibility_date = "2024-11-06"
 compatibility_flags = ["nodejs_compat"]
 
 [vars]
+SESSION_SECRET = "change-me-in-production"
 TZ = "Asia/Dhaka"
-APP_ORIGIN = "https://bronee-hrms.pages.dev"
+APP_ORIGIN = "http://localhost:5173"
+# Gmail SMTP — the free route for the signup verification code. The mailbox
+# and the app password are what identify the sender.
+SMTP_HOST = "smtp.gmail.com"
+SMTP_PORT = "465"
+SMTP_USER = "your.address@gmail.com"
+SMTP_FROM = "BRONNE HRMS <your.address@gmail.com>"
 
 # --- Primary database (D1) -------------------------------------------------
 [[d1_databases]]
 binding = "DB"
-database_name = "bronee-hrms"
-database_id = "cd0aff91-e2d0-46a7-89eb-a4321254f49c"
+database_name = "bronne-hrms"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
 migrations_dir = "migrations"
 
 # --- Private file storage (R2) -------------------------------------------
-# R2 is not enabled on this Cloudflare account yet, so the binding stays
-# commented out. Enable R2 in the dashboard and uncomment these two lines to
-# switch the file upload and download routes on.
-# [[r2_buckets]]
-# binding = "FILES"
-# bucket_name = "bronee-hrms-files"
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "bronne-hrms-files"
 
 # --- Outbound email --------------------------------------------------------
-# Cloudflare Email Workers binding (requires an Email Routing destination).
-# The sending address is fixed by the Email Routing rule for this domain.
+# Two routes, tried in order:
+#   1. SMTP — the Gmail settings above, with the app password held as a
+#      secret:  npx wrangler secret put SMTP_PASS
+#   2. the Cloudflare Email binding below, used when no SMTP password is set.
 [[send_email]]
 name = "EMAIL"
 
-# --- Scheduled roster publishing and automatic attendance -------------------
-# Every minute: the automatic clock in at the shift start and the automatic
-# clock out at the shift end (§6.2 – §6.8).
+# --- Scheduled roster / announcement publishing ---------------------------
 [triggers]
-crons = ["* * * * *"]
+crons = ["*/5 * * * *"]
 
 [observability]
 enabled = true

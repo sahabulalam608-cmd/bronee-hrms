@@ -1,40 +1,39 @@
 /**
- * BRONEE HRMS — local (demo) API adapter.
+ * BRONNE HRMS — local (demo) API adapter.
  *
  * A complete in-browser implementation of the API contract. It runs the same
  * shared attendance/payroll engine as the production Worker, stores data in
- * localStorage, and is seeded with real BRONEE Limited people and rows.
+ * localStorage, and is seeded with real BRONNE Limited people and rows.
  *
  * Every mutation writes an audit-log entry, exactly like the Worker does.
  */
 
 import {
   ATTENDANCE_BONUS_TIERS,
-  LEAVE_ENTITLEMENT,
+  LEAVE_TYPES,
   ROLE_PERMISSIONS,
   SHIFT_BY_CODE,
+  TEAM_ROSTER_MAX_DAYS,
+  type LeaveType,
   type Permission,
   type Role,
   type ShiftCode,
 } from '@shared/constants';
+import { clampSpan } from '@shared/dates';
 import {
   addMinutesIso,
   bdDateKey,
   bdInstant,
-  computeClosedSession,
-  evaluatePreClockIn,
   evaluateVerification,
-  isTooEarlyForPunchIn,
   minutesBetween,
-  minutesBetweenInstants,
   scheduleFor,
   secondsBetween,
-  type ShiftSchedule,
-  type VerificationOutcome,
 } from '@shared/attendance';
 import { hashPassword, randomOtp, randomToken, verifyPassword } from '@shared/crypto';
 import { isValidBdMobile, normalizeBdMobile } from '@shared/mobile';
 import { isLatinOnly } from '@shared/text';
+import { resetExpiry, resetLink } from '@shared/password';
+import { leaveBalanceRows, leaveNeedsDetail, leaveTakenRows } from '@shared/leave';
 import type {
   Announcement,
   AttendanceRecord,
@@ -56,6 +55,7 @@ import type {
   ApiClient,
   AttendanceSummary,
   LeaveBalance,
+  LeaveTaken,
   RosterPayload,
   StaffingCheckRow,
   SyncStatus,
@@ -171,16 +171,16 @@ function monthOf(dateKey: string): string {
   return dateKey.slice(0, 7);
 }
 
-function leaveBalanceFor(db: DbShape, employeeId: string): LeaveBalance[] {
-  const used = new Map<string, number>();
-  for (const leave of db.leaves) {
-    if (leave.employeeId !== employeeId || leave.status !== 'Approved') continue;
-    used.set(leave.leaveType, (used.get(leave.leaveType) ?? 0) + leave.totalDays);
-  }
-  return Object.entries(LEAVE_ENTITLEMENT).map(([type, entitlement]) => {
-    const u = used.get(type) ?? 0;
-    return { type, entitlement, used: u, remaining: Math.max(0, entitlement - u) };
-  });
+/**
+ * The employee leave rows — the tracked balances (Weekly Off, Sick Leave,
+ * Casual Leave) plus every Unpaid / Others application.
+ */
+function leaveSummaryFor(db: DbShape, employeeId: string): {
+  balances: LeaveBalance[];
+  taken: LeaveTaken[];
+} {
+  const applications = db.leaves.filter((l) => l.employeeId === employeeId);
+  return { balances: leaveBalanceRows(applications), taken: leaveTakenRows(applications) };
 }
 
 function summariseAttendance(records: AttendanceRecord[]): AttendanceSummary {
@@ -207,170 +207,17 @@ function nextApplicationId(db: DbShape): string {
 }
 
 /* ------------------------------------------------------------------ *
- * Attendance engine helpers (§6.2 – §6.8)
- * ------------------------------------------------------------------ */
-
-interface GpsFix {
-  latitude?: number | null;
-  longitude?: number | null;
-  accuracy?: number | null;
-}
-
-/**
- * Runs the office verification for a day (§6.3 – §6.5).
- *
- * The office public IP is always tried first. When it does not match, the GPS
- * geofence is used — the fix has to be inside the 50 metre radius and its
- * accuracy radius has to be acceptable.
- */
-function runVerification(
-  db: DbShape,
-  record: AttendanceRecord,
-  schedule: ShiftSchedule,
-  verifiedAt: string,
-  gps: GpsFix,
-): VerificationOutcome {
-  const hasGps = gps.latitude != null && gps.longitude != null;
-  // Demo device fallback: without a GPS fix the request is treated as coming
-  // from the office network, which the local adapter simulates.
-  const officeIpMatched = !hasGps;
-
-  const outcome = evaluateVerification({
-    schedule,
-    punchIn: record.punchIn ?? verifiedAt,
-    verifiedAt,
-    officeIpMatched,
-    gpsLat: gps.latitude ?? null,
-    gpsLng: gps.longitude ?? null,
-    gpsAccuracy: gps.accuracy ?? null,
-    officeLat: db.settings.officeLat,
-    officeLng: db.settings.officeLng,
-  });
-
-  if (gps.latitude != null && gps.longitude != null) {
-    record.gpsLat = gps.latitude;
-    record.gpsLng = gps.longitude;
-    record.gpsAccuracy = gps.accuracy ?? null;
-  }
-  record.officeIpMatch = officeIpMatched ? true : null;
-
-  if (outcome.result === 'SUCCESS') {
-    record.verificationResult = 'SUCCESS';
-    record.verificationMethod = outcome.method;
-    record.verificationCompletedAt = verifiedAt;
-    record.actualWorkingStart = outcome.workingStart;
-    record.attendanceStatus = outcome.attendanceStatus;
-    record.lateStatus = outcome.lateStatus;
-  } else if (outcome.result === 'PENDING') {
-    // The window is still open — the system keeps checking.
-    record.verificationResult = 'PENDING';
-    record.verificationMethod = 'NONE';
-    record.attendanceStatus = outcome.attendanceStatus;
-    record.lateStatus = outcome.lateStatus;
-  } else {
-    record.verificationResult = 'FAILED';
-    record.verificationMethod = 'NONE';
-    record.verificationCompletedAt = verifiedAt;
-    record.attendanceStatus = outcome.attendanceStatus;
-    record.lateStatus = outcome.lateStatus;
-  }
-  return outcome;
-}
-
-/** The overtime request HR approved for this employee and day. */
-function approvedOvertimeFor(db: DbShape, employeeId: string, workDate: string) {
-  return db.overtime.find(
-    (o) =>
-      o.employeeId === employeeId &&
-      o.workDate === workDate &&
-      o.status === 'Approved' &&
-      Boolean(o.approvedStart),
-  );
-}
-
-/** ISO instant of the approved overtime start on the work date. */
-function overtimeStartInstant(
-  schedule: ShiftSchedule,
-  workDate: string,
-  approvedStart: string,
-): string {
-  const [hours, minutes] = approvedStart.split(':').map(Number);
-  let total = (hours || 0) * 60 + (minutes || 0);
-  const shiftEndMinutes = schedule.endMinutes + (schedule.endNextDay ? 1440 : 0);
-  if (total < shiftEndMinutes) total += 1440;
-  return bdInstant(workDate, total);
-}
-
-/**
- * Automatic clock out at the scheduled shift end (§6.8).
- *
- * The working session closes, an open break is closed and — when HR approved
- * overtime for the day — an overtime session starts instead of a full clock out.
- */
-function runAutoClockOut(
-  db: DbShape,
-  record: AttendanceRecord,
-  schedule: ShiftSchedule,
-): 'CLOSED' | 'OVERTIME' | null {
-  if (!record.actualWorkingStart || record.clockOut) return null;
-  const at = now();
-  if (Date.parse(at) < Date.parse(schedule.end)) return null;
-
-  const breaks = db.breaks.filter(
-    (b) => b.employeeId === record.employeeId && b.workDate === record.workDate,
-  );
-  const openBreak = breaks.find((b) => !b.endAt);
-  if (openBreak) {
-    openBreak.endAt = schedule.end;
-    openBreak.durationSeconds = secondsBetween(openBreak.startAt, schedule.end);
-    openBreak.closedBy = 'SYSTEM';
-  }
-  const closedBreaks = breaks
-    .filter((b) => b.endAt)
-    .map((b) => ({ start: b.startAt, end: b.endAt as string }));
-
-  const overtime = approvedOvertimeFor(db, record.employeeId, record.workDate);
-  if (overtime?.approvedStart) {
-    const overtimeStart = overtimeStartInstant(schedule, record.workDate, overtime.approvedStart);
-    if (Date.parse(at) >= Date.parse(overtimeStart)) {
-      record.overtimeStartedAt = overtimeStart;
-      record.totalWorkingSeconds = computeClosedSession({
-        workingStart: record.actualWorkingStart,
-        clockOut: overtimeStart,
-        breaks: closedBreaks,
-      }).totalWorkingSeconds;
-      return 'OVERTIME';
-    }
-  }
-
-  record.clockOut = schedule.end;
-  const closed = computeClosedSession({
-    workingStart: record.actualWorkingStart,
-    clockOut: schedule.end,
-    breaks: closedBreaks,
-  });
-  record.totalWorkingSeconds = closed.totalWorkingSeconds;
-  record.segments = (record.segments ?? []).map((seg) => ({
-    ...seg,
-    endAt: seg.endAt ?? schedule.end,
-    seconds: closed.totalWorkingSeconds,
-  }));
-  return 'CLOSED';
-}
-
-/* ------------------------------------------------------------------ *
  * Adapter
  * ------------------------------------------------------------------ */
 
 /** Methods that write to the dataset — every one of them persists afterwards. */
 const MUTATING_METHODS = new Set<string>([
-  'login', 'requestSignupOtp', 'verifySignupOtp', 'submitSignup', 'requestPasswordReset',
-  'resetPassword', 'logout', 'clockIn', 'attendanceTick', 'clockOut', 'startBreak', 'endBreak', 'submitTask',
+  'login', 'submitSignup', 'requestPasswordReset',
+  'resetPassword', 'logout', 'punchIn', 'clockIn', 'clockOut', 'startBreak', 'endBreak', 'submitTask',
   'submitLeave', 'submitRosterChangeRequest', 'requestOvertime', 'markNotificationRead',
-  'markAllNotificationsRead', 'submitProfileCorrection', 'updateEmployee', 'decideSignup',
+  'markAllNotificationsRead', 'submitProfileCorrection', 'updateEmployee', 'hrResetPassword', 'decideSignup',
   'saveDepartment', 'reorderDepartments', 'saveDesignation', 'createRoster', 'updateRoster',
-  'publishRoster', 'sendRosterUpdate', 'updatePublishedRoster', 'reviewAttendance', 'decideLeave', 'decideOvertime',
-  'uploadProfilePhoto', 'removeProfilePhoto',
+  'publishRoster', 'sendRosterUpdate', 'reviewAttendance', 'decideLeave', 'decideOvertime',
   'publishPayroll', 'saveTask', 'saveAnnouncement', 'runSheetsSync', 'saveSettings',
   'decideRosterChange',
 ]);
@@ -411,13 +258,9 @@ export function createLocalAdapter(): ApiClient {
       return { user: toSessionUser(employee), token };
     },
 
-    async requestSignupOtp(form) {
+    async submitSignup(form) {
       const db = loadDb();
       const email = form.email.trim().toLowerCase();
-      const duplicateEmail = db.employees.some((e) => e.email.toLowerCase() === email);
-      const duplicateCode = db.employees.some((e) => e.employeeId === form.employeeId.trim());
-      if (duplicateEmail) fail('This email address is already registered.', 'DUPLICATE', 'email');
-      if (duplicateCode) fail('This employee ID is already registered.', 'DUPLICATE', 'employeeId');
       if (!isValidBdMobile(form.mobile.trim())) {
         fail('Enter an 11-digit mobile number starting with 01.', 'BAD_MOBILE', 'mobile');
       }
@@ -430,44 +273,6 @@ export function createLocalAdapter(): ApiClient {
         if (value && !isLatinOnly(value)) {
           fail('This field only accepts English characters.', 'BAD_REQUEST', field);
         }
-      }
-
-      const code = randomOtp();
-      db.otpCodes = db.otpCodes.filter((c) => !(c.email === email && c.purpose === 'signup'));
-      db.otpCodes.push({
-        email,
-        code,
-        purpose: 'signup',
-        expiresAt: addMinutesIso(now(), 10),
-        verified: false,
-      });
-      // Demo mode surfaces the code so the flow is testable without a mailbox.
-      return { email, expiresAt: addMinutesIso(now(), 10), devCode: code };
-    },
-
-    async verifySignupOtp(email, code) {
-      const db = loadDb();
-      const entry = db.otpCodes.find(
-        (c) => c.email === email.trim().toLowerCase() && c.purpose === 'signup',
-      );
-      if (!entry) fail('No verification is in progress for this email.', 'NO_CHALLENGE');
-      if (new Date(entry.expiresAt).getTime() < Date.now()) {
-        fail('The verification code has expired. Request a new one.', 'EXPIRED');
-      }
-      if (entry.code !== code.trim()) fail('That code is not correct.', 'BAD_CODE');
-      entry.verified = true;
-      return { verified: true };
-    },
-
-    async submitSignup(form) {
-      const db = loadDb();
-      const email = form.email.trim().toLowerCase();
-      const signupChallenge = db.otpCodes.find((c) => c.email === email && c.purpose === 'signup');
-      if (!signupChallenge?.verified) {
-        fail('Verify your email address before submitting the registration.', 'NO_CHALLENGE');
-      }
-      if (!isValidBdMobile(form.mobile.trim())) {
-        fail('Enter an 11-digit mobile number starting with 01.', 'BAD_MOBILE', 'mobile');
       }
       const existing = db.signups.find(
         (s) => s.email.toLowerCase() === email && s.status === 'Pending',
@@ -627,6 +432,7 @@ export function createLocalAdapter(): ApiClient {
           scheduledStart: todayRecord?.scheduledStart ?? null,
           scheduledEnd: null,
           punchIn: todayRecord?.punchIn ?? null,
+          punchedIn: Boolean(todayRecord?.punchedIn),
           clockOut: todayRecord?.clockOut ?? null,
           workingStart: todayRecord?.actualWorkingStart ?? null,
           working: Boolean(todayRecord?.actualWorkingStart && !todayRecord.clockOut),
@@ -666,11 +472,9 @@ export function createLocalAdapter(): ApiClient {
           lastBreakStart: lastBreak?.startAt ?? null,
           lastBreakEnd: lastBreak?.endAt ?? null,
         },
+        leave: leaveSummaryFor(db, employee.id),
         quickAccess: {
           pendingTasks: tasks.filter((t) => t.status !== 'Complete').length,
-          leaveBalance: leaveBalanceFor(db, employee.id)
-            .filter((b) => b.entitlement > 0)
-            .reduce((sum, b) => sum + b.remaining, 0),
           upcomingDeadlines: tasks
             .filter((t) => t.status !== 'Complete')
             .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
@@ -695,12 +499,11 @@ export function createLocalAdapter(): ApiClient {
       return summariseAttendance(records);
     },
 
-    async clockIn(payload) {
+    async punchIn() {
       const db = loadDb();
       const { user, employee } = requireUser(db);
       const today = bdDateKey(new Date());
       const schedule = scheduleFor(employee.shiftCode, today);
-      const punchAt = now();
 
       const existing = db.attendance.find(
         (r) => r.employeeId === employee.id && r.workDate === today,
@@ -708,44 +511,14 @@ export function createLocalAdapter(): ApiClient {
       if (existing?.actualWorkingStart) {
         fail('You have already clocked in today.', 'ALREADY_CLOCKED_IN');
       }
-      if (existing?.punchIn) {
-        // A punch already exists. Before the shift starts that is the recorded
-        // pre-clock-in; once the shift has started the punch triggers the
-        // office verification straight away.
-        if (Date.parse(punchAt) < Date.parse(schedule.start)) {
-          fail(
-            'Your pre-clock-in is already recorded. The system verifies you automatically when the shift starts.',
-            'PENDING',
-          );
-        }
-        const outcome = runVerification(db, existing, schedule, punchAt, payload);
-        audit(
-          db,
-          user.fullName,
-          user.role,
-          'attendance.clock-in',
-          'attendance',
-          existing.id,
-          null,
-          outcome.result,
-          outcome.message,
-        );
-        saveDb(db);
-        return {
-          record: existing,
-          verification: outcome.result,
-          method: outcome.method,
-          message: outcome.message,
-        };
-      }
-      if (isTooEarlyForPunchIn(schedule, punchAt)) {
-        fail(
-          'You can punch in only 15 minutes before your scheduled shift starts.',
-          'TOO_EARLY',
-        );
+      if (existing?.punchedIn && !existing?.verificationCompletedAt) {
+        fail('You have already punched in today.', 'ALREADY_PUNCHED_IN');
       }
 
-      const preClockIn = Date.parse(punchAt) < Date.parse(schedule.start);
+      const punchIn = now();
+      const minutesToStart = Math.round(
+        (new Date(schedule.start).getTime() - new Date(punchIn).getTime()) / 60_000,
+      );
 
       const record: AttendanceRecord = {
         id: existing?.id ?? uid('att'),
@@ -757,20 +530,20 @@ export function createLocalAdapter(): ApiClient {
         shiftName: employee.shiftName,
         workDate: today,
         scheduledStart: schedule.start,
-        punchIn: punchAt,
+        punchIn,
+        punchedIn: true,
         actualWorkingStart: null,
         verificationCompletedAt: null,
         verificationMethod: 'NONE',
         verificationResult: 'PENDING',
-        gpsLat: payload.latitude ?? null,
-        gpsLng: payload.longitude ?? null,
-        gpsAccuracy: payload.accuracy ?? null,
+        gpsLat: null,
+        gpsLng: null,
+        gpsAccuracy: null,
         officeIpMatch: null,
         clockOut: null,
-        overtimeStartedAt: null,
         totalWorkingSeconds: 0,
-        attendanceStatus: 'Pre-Clocked In',
-        lateStatus: 'Not Late',
+        attendanceStatus: 'Pending Review',
+        lateStatus: 'Pending Review',
         isManual: false,
         hrReviewStatus: 'Not Reviewed',
         hrReviewNote: null,
@@ -786,62 +559,109 @@ export function createLocalAdapter(): ApiClient {
       if (existing) Object.assign(existing, record);
       else db.attendance.push(record);
 
-      let outcome: VerificationOutcome;
-      if (preClockIn) {
-        // §6.2 — the punch timestamp is stored, no verification runs yet and
-        // the working timer does not start.
-        outcome = evaluatePreClockIn(schedule, punchAt);
-        record.verificationResult = 'PENDING';
-        record.verificationMethod = 'NONE';
-        record.attendanceStatus = outcome.attendanceStatus;
-        record.lateStatus = outcome.lateStatus;
-      } else {
-        outcome = runVerification(db, record, schedule, punchAt, payload);
-      }
-
-      audit(db, user.fullName, user.role, 'attendance.clock-in', 'attendance', record.id, null, outcome.result, outcome.message);
-      return { record, verification: outcome.result, method: outcome.method, message: outcome.message };
-    },
-
-    async attendanceTick(payload) {
-      const db = loadDb();
-      const { employee } = requireUser(db);
-      const today = bdDateKey(new Date());
-      const schedule = scheduleFor(employee.shiftCode, today);
-      const record =
-        db.attendance.find((r) => r.employeeId === employee.id && r.workDate === today) ?? null;
-
-      let changed: 'CLOCKED_IN' | 'CLOCKED_OUT' | null = null;
-      let message = 'No attendance change.';
-
-      if (record?.punchIn && !record.actualWorkingStart && !record.verificationCompletedAt) {
-        // The shift has started — the system verifies the punch on its own.
-        const verifiedAt = now();
-        if (Date.parse(verifiedAt) >= Date.parse(schedule.start)) {
-          const outcome = runVerification(db, record, schedule, verifiedAt, payload);
-          message = outcome.message;
-          if (outcome.result === 'SUCCESS') changed = 'CLOCKED_IN';
-        }
-      }
-
-      if (record?.actualWorkingStart && !record.clockOut) {
-        const outcome = runAutoClockOut(db, record, schedule);
-        if (outcome === 'CLOSED') {
-          changed = 'CLOCKED_OUT';
-          message = 'The scheduled shift ended — your working session was closed automatically.';
-        } else if (outcome === 'OVERTIME') {
-          changed = 'CLOCKED_OUT';
-          message = 'The scheduled shift ended — your approved overtime session has started.';
-        }
-      }
+      audit(
+        db,
+        user.fullName,
+        user.role,
+        'attendance.punch-in',
+        'attendance',
+        record.id,
+        null,
+        'Punched In',
+        `Punched in at ${punchIn}. The working timer starts at the clock-in.`,
+      );
 
       return {
         record,
-        verification: record?.verificationResult ?? null,
-        method: record?.verificationMethod ?? null,
-        message,
-        changed,
+        message:
+          minutesToStart > 0
+            ? `Punched in. Your shift starts at ${schedule.start} — clock in then to verify and start the timer.`
+            : 'Punched in. Clock in now to verify your location and start the timer.',
+        scheduledStart: schedule.start,
+        minutesToStart,
       };
+    },
+
+    async clockIn(payload) {
+      const db = loadDb();
+      const { user, employee } = requireUser(db);
+      const today = bdDateKey(new Date());
+      const schedule = scheduleFor(employee.shiftCode, today);
+
+      const existing = db.attendance.find(
+        (r) => r.employeeId === employee.id && r.workDate === today,
+      );
+      if (existing?.actualWorkingStart) {
+        fail('You have already clocked in today.', 'ALREADY_CLOCKED_IN');
+      }
+      if (existing?.verificationCompletedAt) {
+        fail('A clock-in is already recorded for today and is awaiting verification.', 'PENDING');
+      }
+      if (!existing?.punchedIn) {
+        fail('Punch in first, then clock in.', 'PUNCH_REQUIRED');
+      }
+
+      // The Punch In timestamp is kept; the Clock In is what verifies the
+      // location and starts the working timer.
+      const punchIn = existing.punchIn ?? now();
+      const hasGps = payload.latitude != null && payload.longitude != null;
+      // Demo device fallback: without a GPS fix the request is treated as coming
+      // from the office network, which the local adapter simulates.
+      const officeIpMatched = !hasGps;
+
+      const outcome = evaluateVerification({
+        schedule,
+        punchIn,
+        verifiedAt: punchIn,
+        officeIpMatched,
+        gpsLat: payload.latitude ?? null,
+        gpsLng: payload.longitude ?? null,
+        gpsAccuracy: payload.accuracy ?? null,
+        officeLat: db.settings.officeLat,
+        officeLng: db.settings.officeLng,
+      });
+
+      const record: AttendanceRecord = {
+        id: existing?.id ?? uid('att'),
+        employeeId: employee.id,
+        employeeName: employee.fullName,
+        employeeCode: employee.employeeId,
+        departmentName: employee.departmentName,
+        shiftCode: employee.shiftCode,
+        shiftName: employee.shiftName,
+        workDate: today,
+        scheduledStart: schedule.start,
+        punchIn,
+        punchedIn: true,
+        actualWorkingStart: outcome.workingStart,
+        verificationCompletedAt: outcome.result === 'SUCCESS' ? punchIn : null,
+        verificationMethod: outcome.method,
+        verificationResult: outcome.result,
+        gpsLat: payload.latitude ?? null,
+        gpsLng: payload.longitude ?? null,
+        gpsAccuracy: payload.accuracy ?? null,
+        officeIpMatch: officeIpMatched ? true : null,
+        clockOut: null,
+        totalWorkingSeconds: 0,
+        attendanceStatus: outcome.attendanceStatus,
+        lateStatus: outcome.lateStatus,
+        isManual: false,
+        hrReviewStatus: 'Not Reviewed',
+        hrReviewNote: null,
+        segments: schedule.segments.map((seg) => ({
+          name: seg.name,
+          workLocation: seg.workLocation,
+          startAt: outcome.workingStart,
+          endAt: null,
+          seconds: 0,
+        })),
+      };
+
+      if (existing) Object.assign(existing, record);
+      else db.attendance.push(record);
+
+      audit(db, user.fullName, user.role, 'attendance.clock-in', 'attendance', record.id, null, outcome.result, outcome.message);
+      return { record, verification: outcome.result, method: outcome.method, message: outcome.message };
     },
 
     async clockOut() {
@@ -869,25 +689,12 @@ export function createLocalAdapter(): ApiClient {
       const breaks = db.breaks
         .filter((b) => b.employeeId === employee.id && b.workDate === today && b.endAt)
         .map((b) => ({ start: b.startAt, end: b.endAt as string }));
-
-      // The regular shift ends when the approved overtime session starts.
-      const shiftEnd = record.overtimeStartedAt ?? clockOut;
-      const closed = computeClosedSession({
-        workingStart: record.actualWorkingStart,
-        clockOut: shiftEnd,
-        breaks,
-      });
-
       record.clockOut = clockOut;
-      record.totalWorkingSeconds = closed.totalWorkingSeconds;
-
-      if (record.overtimeStartedAt) {
-        const overtime = approvedOvertimeFor(db, employee.id, today);
-        if (overtime) {
-          overtime.actualMinutes = minutesBetweenInstants(record.overtimeStartedAt, clockOut);
-        }
-      }
-
+      record.totalWorkingSeconds = Math.max(
+        0,
+        secondsBetween(record.actualWorkingStart, clockOut) -
+          breaks.reduce((sum, b) => sum + secondsBetween(b.start, b.end), 0),
+      );
       record.segments = (record.segments ?? []).map((seg) => ({
         ...seg,
         endAt: seg.endAt ?? clockOut,
@@ -990,6 +797,47 @@ export function createLocalAdapter(): ApiClient {
       };
     },
 
+    /**
+     * The team roster an employee may read — their own department, and never
+     * more than eight days at a time.
+     */
+    async employeeTeamRoster(from, to) {
+      const db = loadDb();
+      const { employee } = requireUser(db);
+      const span = clampSpan(from, to, TEAM_ROSTER_MAX_DAYS);
+      const published = new Set(
+        db.rosterVersions.filter((v) => v.status === 'Published').map((v) => v.id),
+      );
+      const entries = db.rosterEntries.filter(
+        (e) =>
+          published.has(e.rosterId) &&
+          e.departmentName === employee.departmentName &&
+          e.date >= span.from &&
+          e.date <= span.to,
+      );
+      const dates = [...new Set(entries.map((e) => e.date))].sort();
+      return {
+        from: span.from,
+        to: span.to,
+        employeeName: employee.fullName,
+        departmentName: employee.departmentName,
+        days: dates.map((date) => ({
+          date,
+          entries: entries
+            .filter((e) => e.date === date)
+            .sort((a, b) => a.employeeName.localeCompare(b.employeeName))
+            .map((e) => ({
+              employeeId: e.employeeId,
+              employeeName: e.employeeName,
+              employeeCode: e.employeeCode,
+              shiftCode: e.shiftCode,
+              shiftName: e.shiftName,
+              departmentName: e.departmentName,
+            })),
+        })),
+      };
+    },
+
     async employeeTasks() {
       const db = loadDb();
       const { employee } = requireUser(db);
@@ -1020,17 +868,31 @@ export function createLocalAdapter(): ApiClient {
     async employeeLeaves() {
       const db = loadDb();
       const { employee } = requireUser(db);
+      const { balances, taken } = leaveSummaryFor(db, employee.id);
       return {
         applications: db.leaves
           .filter((l) => l.employeeId === employee.id)
           .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)),
-        balance: leaveBalanceFor(db, employee.id),
+        balance: balances,
+        taken,
       };
     },
 
     async submitLeave(payload) {
       const db = loadDb();
       const { user, employee } = requireUser(db);
+      if (!LEAVE_TYPES.includes(payload.leaveType as LeaveType)) {
+        fail('Choose a valid leave type.', 'BAD_REQUEST', 'leaveType');
+      }
+      const reason = payload.reason.trim();
+      if (leaveNeedsDetail(payload.leaveType)) {
+        if (!reason) {
+          fail('Write which leave this is before submitting.', 'BAD_REQUEST', 'reason');
+        }
+        if (!isLatinOnly(reason)) {
+          fail('This must be written in English.', 'BAD_REQUEST', 'reason');
+        }
+      }
       if (payload.fromDate > payload.toDate) fail('The end date cannot be before the start date.', 'INVALID_RANGE', 'toDate');
       const duplicate = db.leaves.some(
         (l) =>
@@ -1062,7 +924,7 @@ export function createLocalAdapter(): ApiClient {
         fromDate: payload.fromDate,
         toDate: payload.toDate,
         totalDays,
-        reason: payload.reason,
+        reason,
         attachmentUrl: null,
         attachmentName: payload.attachmentName ?? null,
         submittedAt: now(),
@@ -1195,57 +1057,6 @@ export function createLocalAdapter(): ApiClient {
       const db = loadDb();
       const { employee } = requireUser(db);
       return employee;
-    },
-
-    /**
-     * Uploads the profile photo.
-     *
-     * The photo is kept in the company drive. In the demo adapter the file is
-     * stored with the employee row, and the previous photo is replaced — it is
-     * never kept twice.
-     */
-    async uploadProfilePhoto(payload) {
-      const db = loadDb();
-      const { user, employee } = requireUser(db);
-      const record = db.employees.find((e) => e.id === employee.id);
-      if (!record) fail('Employee not found.', 'NOT_FOUND');
-      if (!payload.contentType.startsWith('image/')) {
-        fail('Only an image can be uploaded.', 'BAD_REQUEST');
-      }
-      if (payload.data.length > 6_600_000) {
-        fail('The photo must be smaller than 5 MB.', 'TOO_LARGE');
-      }
-      // The old photo is removed from the drive when it is replaced.
-      record.profilePhotoUrl = `data:${payload.contentType};base64,${payload.data}`;
-      audit(
-        db,
-        user.fullName,
-        user.role,
-        'profile.photo-upload',
-        'employee',
-        record.id,
-        null,
-        payload.fileName,
-      );
-      return { profilePhotoUrl: record.profilePhotoUrl };
-    },
-
-    /** Removes the profile photo — the file leaves the drive with it. */
-    async removeProfilePhoto() {
-      const db = loadDb();
-      const { user, employee } = requireUser(db);
-      const record = db.employees.find((e) => e.id === employee.id);
-      if (!record) fail('Employee not found.', 'NOT_FOUND');
-      record.profilePhotoUrl = null;
-      audit(db, user.fullName, user.role, 'profile.photo-remove', 'employee', record.id, null, null);
-      return { profilePhotoUrl: null };
-    },
-
-    /** The profile photo as a data url, or null when there is none. */
-    async fetchProfilePhoto() {
-      const db = loadDb();
-      const { employee } = requireUser(db);
-      return employee.profilePhotoUrl ?? null;
     },
 
     async submitProfileCorrection(payload) {
@@ -1392,6 +1203,38 @@ export function createLocalAdapter(): ApiClient {
       Object.assign(employee, payload);
       audit(db, user.fullName, user.role, 'employee.update', 'employee', id, before.fullName, employee.fullName);
       return employee;
+    },
+
+    /**
+     * HR issues a one-time password reset code. The employee uses it to set a
+     * new password, and only inside the next 30 minutes.
+     */
+    async hrResetPassword(employeeId) {
+      const db = loadDb();
+      const user = requirePermission(db, 'employee.edit');
+      const employee = db.employees.find((e) => e.id === employeeId);
+      if (!employee) fail('Employee not found.', 'NOT_FOUND');
+
+      const email = employee.email.trim().toLowerCase();
+      const code = randomToken(16);
+      const expiresAt = resetExpiry();
+      const link = resetLink(window.location.origin, email, code);
+
+      // only one live reset per employee — an older code is retired
+      db.otpCodes = db.otpCodes.filter((c) => !(c.email === email && c.purpose === 'reset'));
+      db.otpCodes.push({ email, code, purpose: 'reset', expiresAt, verified: false });
+
+      audit(
+        db,
+        user.fullName,
+        user.role,
+        'employee.password.reset',
+        'employee',
+        employeeId,
+        null,
+        'Reset link issued',
+      );
+      return { email, code, expiresAt, link };
     },
 
     async hrSignups() {
@@ -1623,74 +1466,6 @@ export function createLocalAdapter(): ApiClient {
       return version;
     },
 
-    /**
-     * Applies an update to an already published roster.
-     *
-     * Only the employees whose shift or off day actually changed are notified
-     * and every change is written to the change history.
-     */
-    async updatePublishedRoster(versionId, assignments) {
-      const db = loadDb();
-      const user = requirePermission(db, 'roster.publish');
-      const version = db.rosterVersions.find((v) => v.id === versionId);
-      if (!version) fail('Roster not found.', 'NOT_FOUND');
-      if (version.status !== 'Published') {
-        fail('Only a published roster can be updated. Edit the draft instead.', 'LOCKED');
-      }
-
-      const before = db.rosterEntries.filter((e) => e.rosterId === version.id);
-      const notified: string[] = [];
-      for (const entry of before) {
-        const next = assignments[entry.employeeId]?.[entry.date] as ShiftCode | undefined;
-        if (!next || next === entry.shiftCode) continue;
-        const employee = db.employees.find((e) => e.id === entry.employeeId);
-        db.rosterChangeLog.unshift({
-          id: uid('rcl'),
-          rosterId: version.id,
-          rosterVersion: version.version,
-          employeeId: entry.employeeId,
-          employeeName: employee?.fullName ?? entry.employeeName,
-          previousShift: entry.shiftCode,
-          updatedShift: next,
-          changedBy: user.fullName,
-          changedAt: now(),
-          publishStatus: 'Updated',
-          notificationStatus: 'Sent',
-        });
-        entry.shiftCode = next;
-        entry.shiftName = SHIFT_BY_CODE[next]?.name ?? next;
-        entry.offDay = next === 'OFF';
-        entry.changed = true;
-        if (!notified.includes(entry.employeeId)) notified.push(entry.employeeId);
-        db.notifications.unshift({
-          id: uid('ntf'),
-          employeeId: entry.employeeId,
-          title: 'Roster updated',
-          message: `Your shift for ${entry.date} is now ${entry.shiftName}.`,
-          type: 'Roster Update',
-          createdAt: now(),
-          read: false,
-          emailStatus: 'Not Required',
-          category: 'roster',
-        });
-        void employee;
-      }
-      version.publishedAt = now();
-      version.publishedBy = user.fullName;
-      version.notificationSent = notified.length > 0;
-      audit(
-        db,
-        user.fullName,
-        user.role,
-        'roster.update',
-        'roster',
-        version.id,
-        null,
-        `published roster updated, ${notified.length} notified`,
-      );
-      return { version, notified };
-    },
-
     async publishRoster(versionId, mode, publishAt) {
       const db = loadDb();
       const user = requirePermission(db, 'roster.publish');
@@ -1795,12 +1570,23 @@ export function createLocalAdapter(): ApiClient {
       return db.rosterChangeLog;
     },
 
-    async hrAttendance(month) {
+    async hrAttendance(month, from, to) {
       const db = loadDb();
       requirePermission(db, 'attendance.view');
       const target = month ?? monthOf(bdDateKey(new Date()));
+      const people = new Map(db.employees.map((person) => [person.id, person]));
       const records = db.attendance
-        .filter((r) => monthOf(r.workDate) === target)
+        .filter((r) =>
+          from && to ? r.workDate >= from && r.workDate <= to : monthOf(r.workDate) === target,
+        )
+        .map((r) => {
+          const person = people.get(r.employeeId);
+          return {
+            ...r,
+            email: person?.email ?? null,
+            designation: person?.designation ?? null,
+          };
+        })
         .sort((a, b) => b.workDate.localeCompare(a.workDate));
       return summariseAttendance(records);
     },
@@ -1860,12 +1646,25 @@ export function createLocalAdapter(): ApiClient {
       return record;
     },
 
-    async hrBreaks(month) {
+    async hrBreaks(month, from, to) {
       const db = loadDb();
       requirePermission(db, 'break.view');
       const target = month ?? monthOf(bdDateKey(new Date()));
+      const people = new Map(db.employees.map((person) => [person.id, person]));
       return db.breaks
-        .filter((b) => monthOf(b.workDate) === target)
+        .filter((b) =>
+          from && to ? b.workDate >= from && b.workDate <= to : monthOf(b.workDate) === target,
+        )
+        .map((b) => {
+          const person = people.get(b.employeeId);
+          return {
+            ...b,
+            employeeCode: person?.employeeId ?? null,
+            departmentName: person?.departmentName ?? null,
+            email: person?.email ?? null,
+            designation: person?.designation ?? null,
+          };
+        })
         .sort((a, b) => b.startAt.localeCompare(a.startAt));
     },
 
@@ -2408,7 +2207,7 @@ function writeAssignments(
   }
 }
 
-const CREDENTIAL_OVERRIDES_KEY = 'bronee.hrms.credentials.v1';
+const CREDENTIAL_OVERRIDES_KEY = 'bronne.hrms.credentials.v1';
 
 interface CredentialRecord {
   email: string;

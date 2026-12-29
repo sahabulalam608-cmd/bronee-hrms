@@ -1,5 +1,5 @@
 /**
- * BRONEE HRMS — Google Sheets integration layer.
+ * BRONNE HRMS — Google Sheets integration layer.
  *
  * D1 stays the primary database. Sheets is a controlled integration surface:
  *  • reads are imported into D1 after validation and duplicate checks;

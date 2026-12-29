@@ -1,5 +1,5 @@
 /**
- * BRONEE HRMS — D1 client.
+ * BRONNE HRMS — D1 client.
  */
 
 import { drizzle } from 'drizzle-orm/d1';

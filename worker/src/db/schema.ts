@@ -1,5 +1,5 @@
 /**
- * BRONEE HRMS — D1 schema (SQLite via Drizzle ORM).
+ * BRONNE HRMS — D1 schema (SQLite via Drizzle ORM).
  *
  * D1 is the single source of truth. Google Sheets is an integration layer
  * only; no schema table mirrors a spreadsheet as a primary store.
@@ -250,7 +250,6 @@ export const attendanceSessions = sqliteTable(
     gpsAccuracy: real('gps_accuracy'),
     officeIpMatch: integer('office_ip_match'),
     clockOut: text('clock_out'),
-    overtimeStartedAt: text('overtime_started_at'),
     totalWorkingSeconds: integer('total_working_seconds').notNull().default(0),
     attendanceStatus: text('attendance_status').notNull().default('Pending Review'),
     lateStatus: text('late_status').notNull().default('Pending Review'),

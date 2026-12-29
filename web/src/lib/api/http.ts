@@ -1,5 +1,5 @@
 /**
- * BRONEE HRMS — HTTP API adapter.
+ * BRONNE HRMS — HTTP API adapter.
  * Talks to the Cloudflare Worker (Hono) over `/api/*`.
  *
  * Enable with `VITE_API_MODE=http` and `VITE_API_BASE_URL=https://<worker>`.
@@ -19,6 +19,7 @@ import type {
   LeaveApplication,
   Notification,
   OvertimeRequest,
+  PasswordResetTicket,
   RosterChangeRequest,
   RosterChangeLog,
   RosterEntry,
@@ -27,20 +28,21 @@ import type {
   SessionUser,
   SignupForm,
   Task,
+  TeamRosterPayload,
 } from '@shared/types';
 import type { PendingSignup, SignupSheetRow, SyncLogEntry } from './db-types';
 import type {
   ApiClient,
   AttendanceSummary,
-  AttendanceTickResult,
   LeaveBalance,
+  LeaveTaken,
   RosterPayload,
   StaffingCheckRow,
   SyncStatus,
 } from './contract';
 
 const BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '';
-const TOKEN_KEY = 'bronee.hrms.session';
+const TOKEN_KEY = 'bronne.hrms.session';
 
 function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
@@ -110,10 +112,6 @@ export function createHttpAdapter(): ApiClient {
       setHttpToken(res.token);
       return res;
     },
-    requestSignupOtp: (form: SignupForm) =>
-      request('/auth/signup/otp', { method: 'POST', body: form }),
-    verifySignupOtp: (email, code) =>
-      request('/auth/signup/verify', { method: 'POST', body: { email, code } }),
     submitSignup: (form: SignupForm) =>
       request('/auth/signup', { method: 'POST', body: form }),
     requestPasswordReset: (email) =>
@@ -129,19 +127,22 @@ export function createHttpAdapter(): ApiClient {
     employeeDashboard: () => request<EmployeeDashboard>('/employee/dashboard'),
     employeeAttendance: (month) =>
       request<AttendanceSummary>('/employee/attendance', { query: { month } }),
+    punchIn: () => request('/employee/attendance/punch-in', { method: 'POST' }),
     clockIn: (payload) => request('/employee/attendance/clock-in', { method: 'POST', body: payload }),
-    attendanceTick: (payload) =>
-      request<AttendanceTickResult>('/employee/attendance/tick', { method: 'POST', body: payload }),
     clockOut: () => request('/employee/attendance/clock-out', { method: 'POST' }),
     startBreak: () => request('/employee/break/start', { method: 'POST' }),
     endBreak: () => request('/employee/break/end', { method: 'POST' }),
     employeeBreaks: (month) => request('/employee/breaks', { query: { month } }),
     employeeRoster: () => request<RosterPayload>('/employee/roster'),
+    employeeTeamRoster: (from, to) =>
+      request<TeamRosterPayload>('/employee/team-roster', { query: { from, to } }),
     employeeTasks: () => request<Task[]>('/employee/tasks'),
     submitTask: (taskId, payload) =>
       request<Task>(`/employee/tasks/${taskId}/submit`, { method: 'POST', body: payload }),
     employeeLeaves: () =>
-      request<{ applications: LeaveApplication[]; balance: LeaveBalance[] }>('/employee/leaves'),
+      request<{ applications: LeaveApplication[]; balance: LeaveBalance[]; taken: LeaveTaken[] }>(
+        '/employee/leaves',
+      ),
     submitLeave: (payload) => request('/employee/leaves', { method: 'POST', body: payload }),
     employeeRosterChangeRequests: () => request<RosterChangeRequest[]>('/employee/roster-requests'),
     submitRosterChangeRequest: (payload) =>
@@ -156,27 +157,16 @@ export function createHttpAdapter(): ApiClient {
     employeeProfile: () => request<Employee>('/employee/profile'),
     submitProfileCorrection: (payload) =>
       request('/employee/profile/correction', { method: 'POST', body: payload }),
-    uploadProfilePhoto: (payload) =>
-      request('/employee/profile/photo', { method: 'POST', body: payload }),
-    removeProfilePhoto: () => request('/employee/profile/photo', { method: 'DELETE' }),
-    fetchProfilePhoto: async () => {
-      const token = getToken();
-      const response = await fetch(`${BASE}/api/employee/profile/photo`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-      });
-      if (!response.ok) return null;
-      const blob = await response.blob();
-      return await new Promise<string>((resolve) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.readAsDataURL(blob);
-      });
-    },
 
     hrDashboard: () => request<HrDashboard>('/hr/dashboard'),
     hrEmployees: () => request<Employee[]>('/hr/employees'),
     updateEmployee: (id, payload) =>
       request<Employee>(`/hr/employees/${id}`, { method: 'PATCH', body: payload }),
+    hrResetPassword: (employeeId, origin) =>
+      request<PasswordResetTicket>(`/hr/employees/${employeeId}/password-reset`, {
+        method: 'POST',
+        body: { origin },
+      }),
     hrSignups: () => request<PendingSignup[]>('/hr/signups'),
     decideSignup: (id, payload) =>
       request<PendingSignup>(`/hr/signups/${id}`, { method: 'POST', body: payload }),
@@ -191,18 +181,18 @@ export function createHttpAdapter(): ApiClient {
     createRoster: (payload) => request('/hr/rosters', { method: 'POST', body: payload }),
     updateRoster: (versionId, assignments) =>
       request(`/hr/rosters/${versionId}`, { method: 'PATCH', body: { assignments } }),
-    updatePublishedRoster: (versionId, assignments) =>
-      request(`/hr/rosters/${versionId}/update`, { method: 'POST', body: { assignments } }),
     publishRoster: (versionId, mode, publishAt) =>
       request(`/hr/rosters/${versionId}/publish`, { method: 'POST', body: { mode, publishAt } }),
     sendRosterUpdate: (versionId, employeeId) =>
       request(`/hr/rosters/${versionId}/send`, { method: 'POST', body: { employeeId } }),
     rosterConflicts: (versionId) => request<StaffingCheckRow[]>(`/hr/rosters/${versionId}/conflicts`),
     rosterChangeLog: () => request<RosterChangeLog[]>('/hr/rosters/history'),
-    hrAttendance: (month) => request<AttendanceSummary>('/hr/attendance', { query: { month } }),
+    hrAttendance: (month, from, to) =>
+      request<AttendanceSummary>('/hr/attendance', { query: { month, from, to } }),
     reviewAttendance: (id, payload) =>
       request<AttendanceRecord>(`/hr/attendance/${id}/review`, { method: 'POST', body: payload }),
-    hrBreaks: (month) => request<BreakRecord[]>('/hr/breaks', { query: { month } }),
+    hrBreaks: (month, from, to) =>
+      request<BreakRecord[]>('/hr/breaks', { query: { month, from, to } }),
     hrLeaves: () => request<LeaveApplication[]>('/hr/leaves'),
     decideLeave: (id, payload) =>
       request<LeaveApplication>(`/hr/leaves/${id}`, { method: 'POST', body: payload }),

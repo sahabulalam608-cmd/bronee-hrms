@@ -1,5 +1,5 @@
 /**
- * BRONEE HRMS — session authentication and role based access control.
+ * BRONNE HRMS — session authentication and role based access control.
  *
  * Session tokens are HMAC-SHA256 signed, opaque to the client and stored in
  * D1 so they can be revoked. Role permissions come from the shared registry

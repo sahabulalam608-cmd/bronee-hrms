@@ -1,8 +1,8 @@
 /**
- * BRONEE HRMS — API entry point.
+ * BRONNE HRMS — API entry point.
  *
  * `VITE_API_MODE=local` (default) runs the complete in-browser implementation
- * seeded with real BRONEE data. `VITE_API_MODE=http` points the identical UI
+ * seeded with real BRONNE data. `VITE_API_MODE=http` points the identical UI
  * at the Cloudflare Worker backed by D1.
  */
 

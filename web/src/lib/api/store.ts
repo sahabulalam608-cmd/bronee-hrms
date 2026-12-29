@@ -1,5 +1,5 @@
 /**
- * BRONEE HRMS — local dataset store.
+ * BRONNE HRMS — local dataset store.
  *
  * The demo adapter persists the seeded dataset in localStorage so the app
  * behaves like a real system across reloads. All mutations go through
@@ -9,8 +9,8 @@
 import type { DbShape } from './db-types';
 import { buildSeedDb } from '@/data/seed';
 
-const DB_KEY = 'bronee.hrms.db.v1';
-const SESSION_KEY = 'bronee.hrms.session';
+const DB_KEY = 'bronne.hrms.db.v1';
+const SESSION_KEY = 'bronne.hrms.session';
 
 let cache: DbShape | null = null;
 

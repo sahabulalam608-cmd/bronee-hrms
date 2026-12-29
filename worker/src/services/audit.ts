@@ -1,5 +1,5 @@
 /**
- * BRONEE HRMS — audit trail.
+ * BRONNE HRMS — audit trail.
  * Every privileged action writes a row here. Records are never deleted.
  */
 

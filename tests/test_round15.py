@@ -434,6 +434,73 @@ def run_browser_checks() -> None:
                     page.get_by_placeholder("Search employee, ID, email or designation").fill("")
                     page.wait_for_timeout(800)
 
+        # ---------------- the HR roster grid ----------------
+        page.goto(f"{BASE}/hr/roster", wait_until="networkidle")
+        page.wait_for_timeout(2000)
+        grid = card_of(page, "Roster grid")
+        grid_subtitle = grid.locator("p").first.inner_text()
+        record(
+            "hr roster: the grid states the dates of the version on screen",
+            "–" in grid_subtitle and "day" in grid_subtitle,
+            grid_subtitle[:140],
+        )
+        record(
+            "hr roster: the grid carries the whole week of the version",
+            grid.locator("thead th").count() >= 8,
+            f"{grid.locator('thead th').count()} columns",
+        )
+        record(
+            "hr roster: the Notify employees card is gone — Individual Send stays",
+            page.get_by_text("Notify employees").count() == 0
+            and grid.locator("thead th").last.inner_text().strip().lower().startswith("individual"),
+            grid.locator("thead th").last.inner_text(),
+        )
+
+        page.get_by_role("button", name="Create New Roster Draft").first.click()
+        page.wait_for_timeout(2200)
+        grid = card_of(page, "Roster grid")
+        record(
+            "hr roster: a draft shows its own days",
+            "Draft" in grid.locator("p").first.inner_text()
+            and grid.locator("thead th").count() >= 8,
+            grid.locator("p").first.inner_text()[:120],
+        )
+        record(
+            "hr roster: a draft offers Edit draft and Delete draft",
+            page.get_by_role("button", name="Edit draft").count() == 1
+            and page.get_by_role("button", name="Delete draft").count() == 1,
+        )
+        page.get_by_role("button", name="Edit draft").first.click()
+        page.wait_for_timeout(1200)
+        record(
+            "hr roster: Edit draft opens the roster window with its shifts",
+            page.locator('[role="dialog"]').count() >= 1
+            and "Edit roster draft" in page.locator('[role="dialog"]').first.inner_text(),
+            page.locator('[role="dialog"]').first.inner_text()[:120] if page.locator('[role="dialog"]').count() else "no dialog",
+        )
+        page.locator('[role="dialog"] button:has-text("Cancel")').first.click()
+        page.wait_for_timeout(700)
+        page.get_by_role("button", name="Delete draft").first.click()
+        page.wait_for_timeout(900)
+        page.locator('[role="dialog"]').get_by_role("button", name="Delete draft").click()
+        page.wait_for_timeout(2200)
+        record(
+            "hr roster: the draft is deleted and the published roster is back",
+            "Draft" not in card_of(page, "Roster grid").locator("p").first.inner_text(),
+            card_of(page, "Roster grid").locator("p").first.inner_text()[:120],
+        )
+
+        # ---------------- the attendance pages say which dates they show ----------------
+        for path, label in (("/hr/attendance", "attendance"), ("/hr/attendance-review", "attendance review")):
+            page.goto(f"{BASE}{path}", wait_until="networkidle")
+            page.wait_for_timeout(1600)
+            shown = page.locator("h1").first.locator("xpath=following-sibling::p").first.inner_text()
+            record(
+                f"{label}: the page says which dates are on screen",
+                "Showing" in shown and "–" in shown,
+                shown[:140],
+            )
+
         # ---------------- the history tabs ----------------
         page.goto(f"{BASE}/hr/leave", wait_until="networkidle")
         page.wait_for_timeout(1800)

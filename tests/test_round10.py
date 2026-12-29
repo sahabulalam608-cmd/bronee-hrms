@@ -234,9 +234,11 @@ def run() -> int:
         record("roster: the grid carries an individual send column",
                page.locator("th:has-text('Individual')").count() == 1
                and page.locator("th:has-text('Send')").count() == 1)
+        # The "Notify employees" card is gone: the individual send button now
+        # lives in the grid's own Individual Send column.
         record("roster: every employee row has a send button",
-               page.locator('button:has-text("Send update")').count() >= 8,
-               str(page.locator('button:has-text("Send update")').count()))
+               page.locator('button[title^="Send the roster update to"]').count() >= 8,
+               str(page.locator('button[title^="Send the roster update to"]').count()))
 
         # the published roster is editable through a copied draft
         page.locator('button:has-text("Edit published roster")').first.click()

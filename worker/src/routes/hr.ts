@@ -586,6 +586,8 @@ hr.patch('/rosters/:id', requirePermission('roster.edit'), async (c) => {
   const database = db(c.env);
   const body = (await c.req.json().catch(() => ({}))) as {
     assignments?: Record<string, Record<string, string>>;
+    startDate?: string;
+    endDate?: string;
   };
   const roster = await database.query.rosters.findFirst({ where: eq(rosters.id, c.req.param('id')!) });
   if (!roster) return c.json({ error: 'NOT_FOUND', message: 'Roster not found.' }, 404);
@@ -595,9 +597,47 @@ hr.patch('/rosters/:id', requirePermission('roster.edit'), async (c) => {
       409,
     );
   }
+  if (body.startDate && body.endDate) {
+    await database
+      .update(rosters)
+      .set({ startDate: body.startDate, endDate: body.endDate })
+      .where(eq(rosters.id, roster.id));
+  }
   await database.delete(rosterEntries).where(eq(rosterEntries.rosterId, roster.id));
   await writeEntries(database, roster.id, roster.version, body.assignments ?? {});
+  await writeAudit(database, {
+    actor: c.get('user').fullName,
+    actorRole: c.get('user').role,
+    action: 'roster.update',
+    entity: 'roster',
+    entityId: roster.id,
+    after: body.startDate && body.endDate ? `${body.startDate} → ${body.endDate}` : 'assignments updated',
+  });
   return c.json(roster);
+});
+
+hr.delete('/rosters/:id', requirePermission('roster.edit'), async (c) => {
+  const database = db(c.env);
+  const roster = await database.query.rosters.findFirst({ where: eq(rosters.id, c.req.param('id')!) });
+  if (!roster) return c.json({ error: 'NOT_FOUND', message: 'Roster not found.' }, 404);
+  if (roster.status === 'Published') {
+    return c.json(
+      { error: 'LOCKED', message: 'Published rosters are never deleted. Create a new version instead.' },
+      409,
+    );
+  }
+  await database.delete(rosterEntries).where(eq(rosterEntries.rosterId, roster.id));
+  await database.delete(rosters).where(eq(rosters.id, roster.id));
+  await writeAudit(database, {
+    actor: c.get('user').fullName,
+    actorRole: c.get('user').role,
+    action: 'roster.delete',
+    entity: 'roster',
+    entityId: roster.id,
+    before: `v${roster.version}`,
+    note: 'draft removed',
+  });
+  return c.json({ deleted: true });
 });
 
 hr.post('/rosters/:id/publish', requirePermission('roster.publish'), async (c) => {

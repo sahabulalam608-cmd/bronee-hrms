@@ -1,27 +1,34 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   CalendarDays,
   CalendarRange,
+  Download,
   Filter,
   History,
-  Pencil,
-  RefreshCw,
+  PencilLine,
   Send,
   Sparkles,
   Upload,
 } from 'lucide-react';
-import { NumberingBar } from '@/components/ui/list-numbering';
 import { api } from '@/lib/api';
 import { useAsync } from '@/lib/hooks';
 import { addDays, formatDate, formatDateTime, formatWeekday, todayBD } from '@/lib/time';
 import { formatNumber } from '@/lib/format';
 import { approvalTone, publishTone, shiftAccent } from '@/lib/status';
-import { cn } from '@/lib/cn';
+import { downloadCsv, toCsv } from '@/lib/csv';
+import {
+  bdWeekRange,
+  inRange,
+  recentMonthKeys,
+  type DateRange,
+} from '@/lib/date-range';
+import { csvFilename, DateRangeFilter, matchesEmployee } from '@/components/ui/date-filter';
 import { Alert, Input, Textarea } from '@/components/ui/forms';
 import { Avatar, Badge, PageHeader, SectionCard, StatCard } from '@/components/ui/primitives';
-import { DataTable, Tabs } from '@/components/ui/data';
+import { DataTable, FilterBar, Tabs } from '@/components/ui/data';
 import { ConfirmDialog, Modal, useToast } from '@/components/ui/overlay';
-import { SHIFT_CELL_LABELS, SHIFT_OPTION_LABELS, type ShiftCode } from '@shared/constants';
+import { SHIFTS } from '@shared/constants';
 import type {
   Department,
   Employee,
@@ -37,19 +44,18 @@ type EntryRow = Row<RosterEntry>;
 type RequestRow = Row<RosterChangeRequest>;
 type ChangeRow = Row<RosterChangeLog>;
 
-/**
- * The four shift options every roster cell offers (§6.1).
- * The time window is always part of the label.
- */
-const SHIFT_OPTIONS: { value: ShiftCode; label: string }[] = (
-  ['MORNING', 'EVENING_E1', 'LATE_EVENING', 'OFF'] as ShiftCode[]
-).map((code) => ({ value: code, label: SHIFT_OPTION_LABELS[code] }));
+const SHIFT_OPTIONS = SHIFTS.map((shift) => ({
+  value: shift.code,
+  label: shift.shortName,
+}));
 
-const OFF_LABEL = SHIFT_OPTION_LABELS.OFF;
+const OFF_LABEL = 'Off Day';
 
 export function RosterPage() {
   const toast = useToast();
   const [tab, setTab] = useState('grid');
+  const [range, setRange] = useState<DateRange>(bdWeekRange());
+  const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [startDate, setStartDate] = useState(todayBD());
@@ -67,12 +73,6 @@ export function RosterPage() {
   const [deciding, setDeciding] = useState<RequestRow | null>(null);
   const [decision, setDecision] = useState<'approve' | 'decline'>('approve');
   const [updateMode, setUpdateMode] = useState<'AUTO' | 'MANUAL'>('AUTO');
-  /** Edit mode for an already published roster. */
-  const [editing, setEditing] = useState(false);
-  /** The cells that were changed but not pushed yet. */
-  const [pendingEdits, setPendingEdits] = useState<Record<string, Record<string, string>>>({});
-  const [updateOpen, setUpdateOpen] = useState(false);
-  const [updating, setUpdating] = useState(false);
   const [decisionNote, setDecisionNote] = useState('');
   const [decidingBusy, setDecidingBusy] = useState(false);
 
@@ -112,6 +112,7 @@ export function RosterPage() {
     [versions, selectedId],
   );
 
+  /** The roster days inside the chosen window. */
   const dates = useMemo(() => {
     if (!selected) return [] as string[];
     const list: string[] = [];
@@ -122,8 +123,10 @@ export function RosterPage() {
       cursor = addDays(cursor, 1);
       guard += 1;
     }
-    return list;
-  }, [selected]);
+    return list.filter((date) => inRange(date, range));
+  }, [selected, range]);
+
+  const months = useMemo(() => recentMonthKeys(12), []);
 
   const sortedEmployees = useMemo(() => {
     const order = new Map<string, number>();
@@ -137,9 +140,64 @@ export function RosterPage() {
   }, [employees, departments]);
 
   const visibleEmployees = useMemo(() => {
-    if (departmentFilter === 'all') return sortedEmployees;
-    return sortedEmployees.filter((employee) => employee.departmentId === departmentFilter);
-  }, [sortedEmployees, departmentFilter]);
+    const list =
+      departmentFilter === 'all'
+        ? sortedEmployees
+        : sortedEmployees.filter((employee) => employee.departmentId === departmentFilter);
+    return list.filter((employee) =>
+      matchesEmployee(query, [
+        employee.fullName,
+        employee.employeeId,
+        employee.designation,
+        employee.departmentName,
+        employee.subDepartmentName,
+        employee.email,
+      ]),
+    );
+  }, [sortedEmployees, departmentFilter, query]);
+
+  /** The changes and requests that belong to the window. */
+  const windowedLog = useMemo(
+    () =>
+      ((changeLog ?? []) as ChangeRow[]).filter((row) =>
+        inRange((row.changedAt ?? '').slice(0, 10), range),
+      ),
+    [changeLog, range],
+  );
+
+  const windowedRequests = useMemo(
+    () =>
+      ((changeRequests ?? []) as RequestRow[]).filter((row) =>
+        inRange((row.createdAt ?? '').slice(0, 10), range),
+      ),
+    [changeRequests, range],
+  );
+
+  function downloadCsvFile() {
+    const rows: (string | number)[][] = [];
+    for (const employee of visibleEmployees) {
+      for (const date of dates) {
+        const code = editableMatrix.get(employee.id)?.get(date) ?? employee.shiftCode;
+        const label =
+          code === 'OFF'
+            ? OFF_LABEL
+            : (SHIFTS.find((shift) => shift.code === code)?.shortName ?? code);
+        rows.push([
+          employee.fullName,
+          employee.employeeId,
+          employee.departmentName,
+          employee.subDepartmentName ?? '',
+          date,
+          label,
+        ]);
+      }
+    }
+    const csv = toCsv(
+      ['Employee', 'Employee ID', 'Department', 'Sub-department', 'Date', 'Shift'],
+      rows,
+    );
+    downloadCsv(csvFilename('roster', range), csv);
+  }
 
   /** shift code per employee per day, taken from the selected roster version. */
   const shiftMatrix = useMemo(() => {
@@ -184,12 +242,12 @@ export function RosterPage() {
     return Array.from(map.values());
   }, [entries]);
 
-  /** A published roster stays read-only until HR switches on the edit mode. */
-  const editable = selected?.status !== 'Published' || editing;
-  const pendingEditCount = Object.values(pendingEdits).reduce(
-    (sum, row) => sum + Object.keys(row).length,
-    0,
+  const shortfalls = useMemo(
+    () => (conflicts ?? []).filter((row) => row.shortfall > 0),
+    [conflicts],
   );
+
+  const editable = selected?.status !== 'Published';
 
   function setAssignment(employeeId: string, date: string, shiftCode: string) {
     setAssignments((prev) => ({
@@ -200,15 +258,6 @@ export function RosterPage() {
 
   async function saveCell(employeeId: string, date: string, shiftCode: string) {
     if (!selected) return;
-    if (selected.status === 'Published') {
-      // A published roster is never rewritten in place — the change waits for
-      // the explicit roster update.
-      setPendingEdits((prev) => ({
-        ...prev,
-        [employeeId]: { ...(prev[employeeId] ?? {}), [date]: shiftCode },
-      }));
-      return;
-    }
     const next: Record<string, Record<string, string>> = {};
     for (const employee of sortedEmployees) {
       next[employee.id] = {};
@@ -243,7 +292,7 @@ export function RosterPage() {
   }
 
   /** A new draft starts as a copy of the version currently on screen. */
-  async function createDraftFromCurrent() {
+  async function createDraftFromCurrent(mode: 'new' | 'edit' = 'new') {
     if (!selected) return;
     const next: Record<string, Record<string, string>> = {};
     for (const employee of sortedEmployees) {
@@ -259,7 +308,12 @@ export function RosterPage() {
         endDate: selected.endDate,
         assignments: next,
       });
-      toast.success('Roster draft created', `Version ${created.version} is ready to edit.`);
+      toast.success(
+        mode === 'edit' ? 'Published roster copied for editing' : 'Roster draft created',
+        mode === 'edit'
+          ? `Version ${created.version} is an editable copy of the published roster — change the shifts, then publish to notify the affected employees.`
+          : `Version ${created.version} is ready to edit.`,
+      );
       setCreateOpen(false);
       reload();
       setSelectedId(created.id);
@@ -310,7 +364,7 @@ export function RosterPage() {
     try {
       const result = await api.publishRoster(
         selected.id,
-        publishMode,
+        publishMode === 'schedule' ? 'schedule' : 'now',
         publishMode === 'schedule' ? new Date(publishAt).toISOString() : undefined,
       );
       toast.success(
@@ -328,39 +382,6 @@ export function RosterPage() {
       toast.error('Publish failed', err instanceof Error ? err.message : undefined);
     } finally {
       setPublishing(false);
-    }
-  }
-
-  /** Pushes the pending edits of a published roster and notifies the employees. */
-  async function applyUpdate() {
-    if (!selected) return;
-    setUpdating(true);
-    try {
-      const next: Record<string, Record<string, string>> = {};
-      for (const employee of sortedEmployees) {
-        next[employee.id] = {};
-        for (const day of dates) {
-          next[employee.id][day] =
-            pendingEdits[employee.id]?.[day] ??
-            editableMatrix.get(employee.id)?.get(day) ??
-            employee.shiftCode;
-        }
-      }
-      const result = await api.updatePublishedRoster(selected.id, next);
-      toast.success(
-        'Roster updated',
-        `${result.notified.length} employees were notified about their new shift.`,
-      );
-      setPendingEdits({});
-      setEditing(false);
-      setUpdateOpen(false);
-      reload();
-      reloadEntries();
-      reloadLog();
-    } catch (err) {
-      toast.error('Update failed', err instanceof Error ? err.message : undefined);
-    } finally {
-      setUpdating(false);
     }
   }
 
@@ -579,12 +600,31 @@ export function RosterPage() {
         title="Roster Management"
         subtitle="Create, review, publish and track shift rosters with staffing checks and change history."
         actions={
-          <button type="button" className="btn-secondary btn-sm" onClick={() => setCreateOpen(true)}>
-            <Upload size={15} />
-            New roster
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="btn-secondary btn-sm" onClick={downloadCsvFile}>
+              <Download size={15} />
+              Download CSV
+            </button>
+            <button type="button" className="btn-secondary btn-sm" onClick={() => setCreateOpen(true)}>
+              <Upload size={15} />
+              New roster
+            </button>
+          </div>
         }
       />
+
+      <div className="rounded-xl border border-line bg-surface px-4 py-3.5">
+        <FilterBar>
+          <DateRangeFilter
+            range={range}
+            onRangeChange={setRange}
+            months={months}
+            search={query}
+            onSearchChange={setQuery}
+            searchPlaceholder="Search employee, ID, email or designation"
+          />
+        </FilterBar>
+      </div>
 
       {/* ---------------- engine header ---------------- */}
       <section className="overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
@@ -612,72 +652,53 @@ export function RosterPage() {
               affected staff.
             </p>
 
-            <div className="mt-4 flex flex-wrap items-center gap-2">
-              {versions?.map((version) => (
-                <button
-                  key={version.id}
-                  type="button"
-                  onClick={() => setSelectedId(version.id)}
-                  className={`rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-colors ${
-                    version.id === selectedId
-                      ? 'border-brand-300 bg-brand-50 text-brand-700'
-                      : 'border-line bg-surface text-ink-soft hover:bg-surface-sunken'
-                  }`}
-                >
-                  v{version.version} · {version.status}
-                </button>
-              ))}
-            </div>
+          </div>
+
+          {/* The version pills sit on their own row under the header. */}
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
+            <span className="text-[11.5px] font-semibold uppercase tracking-[0.1em] text-ink-faint">
+              Roster Versions:
+            </span>
+            {versions?.map((version) => (
+              <button
+                key={version.id}
+                type="button"
+                onClick={() => setSelectedId(version.id)}
+                className={`rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-colors ${
+                  version.id === selectedId
+                    ? 'border-brand-300 bg-brand-50 text-brand-700'
+                    : 'border-line bg-surface text-ink-soft hover:bg-surface-sunken'
+                }`}
+              >
+                v{version.version} · {version.status}
+              </button>
+            ))}
           </div>
 
           <div className="flex shrink-0 flex-col gap-2 sm:flex-row lg:flex-col xl:flex-row">
             <button
               type="button"
               className="btn-secondary whitespace-nowrap"
-              onClick={() => (selected ? createDraftFromCurrent() : setCreateOpen(true))}
+              onClick={() => (selected ? createDraftFromCurrent('new') : setCreateOpen(true))}
               disabled={saving}
             >
               <Upload size={15} />
               Create New Roster Draft
             </button>
-            {selected?.status === 'Published' && !editing && (
-              <button
-                type="button"
-                className="btn-secondary whitespace-nowrap"
-                onClick={() => {
-                  setEditing(true);
-                  setPendingEdits({});
-                }}
-                disabled={saving}
-              >
-                <Pencil size={15} />
-                Edit published roster
-              </button>
-            )}
-            {editing && (
-              <button
-                type="button"
-                className="btn-secondary whitespace-nowrap"
-                onClick={() => {
-                  setEditing(false);
-                  setPendingEdits({});
-                }}
-                disabled={updating}
-              >
-                Cancel edit
-              </button>
-            )}
-            {editing && (
-              <button
-                type="button"
-                className="btn-primary whitespace-nowrap"
-                onClick={() => setUpdateOpen(true)}
-                disabled={pendingEditCount === 0 || updating}
-              >
-                <RefreshCw size={15} />
-                Update roster ({pendingEditCount})
-              </button>
-            )}
+            <button
+              type="button"
+              className="btn-secondary whitespace-nowrap"
+              onClick={() => createDraftFromCurrent('edit')}
+              disabled={!selected || selected.status !== 'Published' || saving}
+              title={
+                selected?.status === 'Published'
+                  ? 'Copy this published roster into a new editable version'
+                  : 'Select a published roster to edit'
+              }
+            >
+              <PencilLine size={15} />
+              Edit published roster
+            </button>
             <button
               type="button"
               className="btn-primary whitespace-nowrap"
@@ -707,6 +728,33 @@ export function RosterPage() {
         <Alert tone="bad" title="Could not load rosters">
           {error}
         </Alert>
+      )}
+
+      {/* ---------------- staffing warnings ---------------- */}
+      {shortfalls.length > 0 && (
+        <section className="rounded-2xl border border-warn/30 bg-warn-soft px-5 py-4">
+          <div className="flex items-start gap-3">
+            <AlertTriangle size={18} className="mt-0.5 shrink-0 text-warn" />
+            <div className="min-w-0">
+              <p className="text-[13.5px] font-semibold text-warn">
+                Operational Staffing &amp; Shift Conflict Warnings:
+              </p>
+              <ul className="serial-list mt-2 space-y-1.5">
+                {shortfalls.slice(0, 8).map((row) => (
+                  <li key={`${row.departmentName}-${row.shiftCode}-${row.date}`} className="text-[13px] text-ink-soft">
+                    Low {SHIFTS.find((s) => s.code === row.shiftCode)?.shortName ?? row.shiftCode} staffing in{' '}
+                    {row.departmentName} on {formatDate(row.date)}: Only {row.assigned} employee(s) assigned.
+                  </li>
+                ))}
+              </ul>
+              {shortfalls.length > 8 && (
+                <p className="mt-2 text-[12.5px] text-ink-muted">
+                  and {shortfalls.length - 8} more warning(s) across the roster window.
+                </p>
+              )}
+            </div>
+          </div>
+        </section>
       )}
 
       {/* ---------------- department filter ---------------- */}
@@ -749,7 +797,7 @@ export function RosterPage() {
             title="Roster grid"
             subtitle={
               selected
-                ? `${formatDate(selected.startDate)} to ${formatDate(selected.endDate)} · ${selected.status}${
+                ? `${range.label} · ${dates.length} day${dates.length === 1 ? '' : 's'} · ${selected.status}${
                     editable ? ' · click a cell to change the shift' : ' · published rosters are read-only'
                   }`
                 : 'No roster version selected'
@@ -769,7 +817,7 @@ export function RosterPage() {
                         Employee &amp; Dept
                       </th>
                       {dates.map((date) => (
-                        <th key={date} className="min-w-[168px] px-2 py-2.5 text-center whitespace-nowrap">
+                        <th key={date} className="min-w-[118px] px-2 py-2.5 text-center whitespace-nowrap">
                           <span className="block uppercase tracking-[0.08em] text-ink-soft">
                             {formatWeekday(date)}
                           </span>
@@ -778,6 +826,10 @@ export function RosterPage() {
                           </span>
                         </th>
                       ))}
+                      <th className="min-w-[104px] px-2 py-2.5 text-center uppercase tracking-[0.08em] text-ink-soft">
+                        Individual
+                        <span className="block">Send</span>
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -802,12 +854,12 @@ export function RosterPage() {
                           </td>
                           {dates.map((date) => {
                             const code =
-                              pendingEdits[employee.id]?.[date] ??
-                              editableMatrix.get(employee.id)?.get(date) ??
-                              employee.shiftCode;
-                            const label = SHIFT_CELL_LABELS[code as ShiftCode] ?? code;
+                              editableMatrix.get(employee.id)?.get(date) ?? employee.shiftCode;
+                            const label =
+                              code === 'OFF'
+                                ? OFF_LABEL
+                                : (SHIFTS.find((s) => s.code === code)?.shortName ?? code);
                             const accent = code === 'OFF' ? '#94a3b8' : shiftAccent(code);
-                            const edited = pendingEdits[employee.id]?.[date] != null;
                             return (
                               <td key={date} className="px-1.5 py-1.5 text-center">
                                 {editable ? (
@@ -818,10 +870,7 @@ export function RosterPage() {
                                       setAssignment(employee.id, date, e.target.value);
                                       void saveCell(employee.id, date, e.target.value);
                                     }}
-                                    className={cn(
-                                      'w-full cursor-pointer rounded-xl border bg-surface px-2 py-1.5 text-[11.5px] font-medium leading-tight focus:outline-none focus:ring-4 focus:ring-brand-500/10',
-                                      edited && 'ring-2 ring-brand-400',
-                                    )}
+                                    className="w-full cursor-pointer rounded-xl border bg-surface px-2 py-1.5 text-[12px] font-medium focus:outline-none focus:ring-4 focus:ring-brand-500/10"
                                     style={{
                                       color: code === 'OFF' ? '#64748b' : accent,
                                       borderColor: code === 'OFF' ? '#e7e9f2' : `${accent}33`,
@@ -830,13 +879,13 @@ export function RosterPage() {
                                   >
                                     {SHIFT_OPTIONS.map((option) => (
                                       <option key={option.value} value={option.value}>
-                                        {option.label}
+                                        {option.value === 'OFF' ? OFF_LABEL : option.label}
                                       </option>
                                     ))}
                                   </select>
                                 ) : (
                                   <span
-                                    className="inline-flex w-full items-center justify-center rounded-xl border px-2 py-1.5 text-[11.5px] font-medium leading-tight"
+                                    className="inline-flex w-full items-center justify-center rounded-xl border px-2 py-1.5 text-[12px] font-medium"
                                     style={{
                                       color: code === 'OFF' ? '#64748b' : accent,
                                       borderColor: code === 'OFF' ? '#e7e9f2' : `${accent}33`,
@@ -849,6 +898,23 @@ export function RosterPage() {
                               </td>
                             );
                           })}
+                          <td className="px-1.5 py-1.5 text-center">
+                            <button
+                              type="button"
+                              className="btn-secondary btn-sm w-full whitespace-nowrap"
+                              onClick={() =>
+                                setSendEmployee({
+                                  id: employee.id,
+                                  name: employee.fullName,
+                                })
+                              }
+                              disabled={!selected}
+                              title={`Send the roster update to ${employee.fullName}`}
+                            >
+                              Send
+                              <span className="block">Update</span>
+                            </button>
+                          </td>
                         </tr>
                       );
                     })}
@@ -869,38 +935,36 @@ export function RosterPage() {
                 title="Staffing check"
                 subtitle="Minimum staffing rules evaluated against this roster version"
                 padded={false}
-              >
+        numberingToggle
+      >
                 {(conflicts ?? []).length === 0 ? (
                   <p className="px-5 py-8 text-center text-[13px] text-ink-muted">
                     No staffing rules are configured for this roster.
                   </p>
                 ) : (
-                                    <div>
-                    <NumberingBar className="mb-2" />
-                    <ul className="serial-list divide-y divide-line">
+                  <ul className="serial-list divide-y divide-line">
                     {(conflicts ?? [])
-                    .filter((row) => row.date === dates[0])
-                    .map((row) => (
-                    <li
-                    key={`${row.departmentName}-${row.shiftCode}`}
-                    className="flex items-center gap-3 px-5 py-3"
-                    >
-                    <span className="min-w-0 flex-1">
-                    <span className="block text-[13.5px] font-medium text-ink">
-                    {row.departmentName}
-                    </span>
-                    <span className="block text-[12px] text-ink-muted">{row.shiftCode}</span>
-                    </span>
-                    <span className="shrink-0 text-[12.5px] text-ink-muted">
-                    {row.assigned}/{row.required} assigned
-                    </span>
-                    <Badge tone={row.shortfall > 0 ? 'bad' : 'ok'}>
-                    {row.shortfall > 0 ? `Short by ${row.shortfall}` : 'Covered'}
-                    </Badge>
-                    </li>
-                    ))}
-                    </ul>
-                  </div>
+                      .filter((row) => row.date === dates[0])
+                      .map((row) => (
+                        <li
+                          key={`${row.departmentName}-${row.shiftCode}`}
+                          className="flex items-center gap-3 px-5 py-3"
+                        >
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-[13.5px] font-medium text-ink">
+                              {row.departmentName}
+                            </span>
+                            <span className="block text-[12px] text-ink-muted">{row.shiftCode}</span>
+                          </span>
+                          <span className="shrink-0 text-[12.5px] text-ink-muted">
+                            {row.assigned}/{row.required} assigned
+                          </span>
+                          <Badge tone={row.shortfall > 0 ? 'bad' : 'ok'}>
+                            {row.shortfall > 0 ? `Short by ${row.shortfall}` : 'Covered'}
+                          </Badge>
+                        </li>
+                      ))}
+                  </ul>
                 )}
               </SectionCard>
 
@@ -908,37 +972,35 @@ export function RosterPage() {
                 title="Notify employees"
                 subtitle="Send an individual roster update to a single employee"
                 padded={false}
-              >
+        numberingToggle
+      >
                 {rosterEmployees.length === 0 ? (
                   <p className="px-5 py-8 text-center text-[13px] text-ink-muted">
                     No employees in this roster.
                   </p>
                 ) : (
-                                    <div>
-                    <NumberingBar className="mb-2" />
-                    <ul className="serial-list divide-y divide-line">
+                  <ul className="serial-list divide-y divide-line">
                     {rosterEmployees.map((entry) => (
-                    <li key={entry.employeeId} className="flex items-center gap-3 px-5 py-3">
-                    <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13.5px] font-medium text-ink">
-                    {entry.employeeName}
-                    </span>
-                    <span className="block truncate text-[12px] text-ink-muted">
-                    {entry.departmentName} · {entry.employeeCode}
-                    </span>
-                    </span>
-                    <button
-                    type="button"
-                    className="btn-secondary btn-sm"
-                    onClick={() => setSendEmployee({ id: entry.employeeId, name: entry.employeeName })}
-                    >
-                    <Send size={14} />
-                    Send update
-                    </button>
-                    </li>
+                      <li key={entry.employeeId} className="flex items-center gap-3 px-5 py-3">
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[13.5px] font-medium text-ink">
+                            {entry.employeeName}
+                          </span>
+                          <span className="block truncate text-[12px] text-ink-muted">
+                            {entry.departmentName} · {entry.employeeCode}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          className="btn-secondary btn-sm"
+                          onClick={() => setSendEmployee({ id: entry.employeeId, name: entry.employeeName })}
+                        >
+                          <Send size={14} />
+                          Send update
+                        </button>
+                      </li>
                     ))}
-                    </ul>
-                  </div>
+                  </ul>
                 )}
               </SectionCard>
             </div>
@@ -951,7 +1013,8 @@ export function RosterPage() {
           title="Roster versions"
           subtitle="Every roster version is kept — published versions are never deleted."
           padded={false}
-        >
+        numberingToggle
+      >
           <DataTable<VersionRow>
             columns={versionColumns}
             rows={(versions ?? []) as VersionRow[]}
@@ -970,10 +1033,11 @@ export function RosterPage() {
           title="Roster change requests"
           subtitle="Off day or shift changes requested by employees"
           padded={false}
-        >
+        numberingToggle
+      >
           <DataTable<RequestRow>
             columns={requestColumns}
-            rows={(changeRequests ?? []) as RequestRow[]}
+            rows={windowedRequests}
             rowKey={(row) => row.id}
             emptyTitle="No change requests"
             emptyDescription="Requests raised from the Employee Portal appear here."
@@ -987,10 +1051,11 @@ export function RosterPage() {
           title="Change history"
           subtitle="Every roster edit with the person who made it"
           padded={false}
-        >
+        numberingToggle
+      >
           <DataTable<ChangeRow>
             columns={logColumns}
-            rows={(changeLog ?? []) as ChangeRow[]}
+            rows={windowedLog}
             rowKey={(row) => `${row.rosterId}-${row.employeeId}-${row.changedAt}`}
             emptyTitle="No changes recorded"
             emptyDescription="Every roster change is written here."
@@ -1167,16 +1232,6 @@ export function RosterPage() {
             ? 'The roster becomes visible to every employee in the date range. Only employees with a changed shift or off day receive a notification.'
             : `The roster will be published automatically on ${formatDateTime(new Date(publishAt).toISOString())}.`
         }
-      />
-
-      <ConfirmDialog
-        open={updateOpen}
-        onClose={() => setUpdateOpen(false)}
-        onConfirm={applyUpdate}
-        title="Update this published roster?"
-        confirmLabel="Update roster"
-        loading={updating}
-        message={`${pendingEditCount} shift change(s) are applied to version ${selected?.version ?? ''}. Only the employees whose shift or off day changed receive a notification.`}
       />
 
       <ConfirmDialog

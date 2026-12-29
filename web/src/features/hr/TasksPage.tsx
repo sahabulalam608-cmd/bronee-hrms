@@ -18,6 +18,7 @@ import { priorityTone, taskTone } from '@/lib/status';
 import { Alert, Input, Select, Textarea } from '@/components/ui/forms';
 import { Badge, PageHeader, SectionCard, StatCard } from '@/components/ui/primitives';
 import { DataTable, DistributionBar, FilterBar, SearchInput } from '@/components/ui/data';
+import { SmartLink } from '@/components/ui/links';
 import { Modal, useToast } from '@/components/ui/overlay';
 import { PENDING_BUCKETS, TASK_PRIORITY } from '@shared/constants';
 import type { Employee, Task } from '@shared/types';
@@ -218,7 +219,7 @@ export function TasksPage() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `bronee-task-report-${startDate}-to-${endDate}.csv`;
+      link.download = `bronne-task-report-${startDate}-to-${endDate}.csv`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -247,14 +248,7 @@ export function TasksPage() {
         <div className="min-w-0 max-w-[280px]">
           <p className="truncate text-[13.5px] font-medium text-ink">{task.name}</p>
           {task.referenceLink && (
-            <a
-              href={task.referenceLink}
-              target="_blank"
-              rel="noreferrer"
-              className="truncate text-[11.5px] text-brand-700 underline-offset-2 hover:underline"
-            >
-              {task.referenceLink}
-            </a>
+            <SmartLink href={task.referenceLink} className="mt-1" />
           )}
         </div>
       ),
@@ -299,7 +293,7 @@ export function TasksPage() {
     {
       key: 'pendingDays',
       header: 'Pending days',
-      align: 'right' as const,
+      align: 'center' as const,
       render: (task: TaskRow) => (
         <span className="font-mono text-[13px] tabular-nums text-ink-muted">
           {task.status === 'Complete' ? '0' : pendingDays(task)}
@@ -459,7 +453,9 @@ export function TasksPage() {
           )}
         </SectionCard>
 
-        <SectionCard title="Task status distribution" subtitle="Share of tasks by status">
+        <SectionCard title="Task status distribution" subtitle="Share of tasks by status"
+        numberingToggle
+      >
           <ul className="serial-list space-y-2.5">
             {byStatus.map((entry) => (
               <li key={entry.label}>
@@ -486,7 +482,8 @@ export function TasksPage() {
           title="Overdue tasks"
           subtitle="Past the due date and not completed"
           padded={false}
-        >
+        numberingToggle
+      >
           {overdueTasks.length === 0 ? (
             <p className="px-5 py-8 text-center text-[13px] text-ink-faint">
               No overdue tasks in the selected range.
@@ -508,7 +505,9 @@ export function TasksPage() {
           )}
         </SectionCard>
 
-        <SectionCard title="Pending age" subtitle="How long unfinished tasks have been open">
+        <SectionCard title="Pending age" subtitle="How long unfinished tasks have been open"
+        numberingToggle
+      >
           <ul className="serial-list space-y-2.5">
             {pendingBuckets.map((bucket) => (
               <li key={bucket.label}>
@@ -539,6 +538,7 @@ export function TasksPage() {
         title="Task list"
         subtitle={`${filtered.length} of ${tasks.length} tasks in the selected range`}
         padded={false}
+        numberingToggle
       >
         <DataTable<TaskRow>
           columns={columns}

@@ -351,7 +351,9 @@ export function AnnouncementsPage() {
         </Alert>
       )}
 
-      <SectionCard title="Announcement history" subtitle="Published, scheduled and draft notices">
+      <SectionCard title="Announcement history" subtitle="Published, scheduled and draft notices"
+        numberingToggle
+      >
         <Tabs
           className="mb-4"
           active={tab}

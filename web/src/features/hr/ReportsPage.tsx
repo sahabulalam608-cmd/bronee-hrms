@@ -89,7 +89,7 @@ export function ReportsPage() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `bronee-${kind}-report.csv`;
+      link.download = `bronne-${kind}-report.csv`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -149,7 +149,9 @@ export function ReportsPage() {
         </Alert>
       )}
 
-      <SectionCard title="Report" subtitle={active.description}>
+      <SectionCard title="Report" subtitle={active.description}
+        numberingToggle
+      >
         <FilterBar className="mb-4">
           <div className="flex flex-wrap items-center gap-2">
             {KINDS.map((item) => (

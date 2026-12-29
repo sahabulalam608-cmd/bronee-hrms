@@ -1,39 +1,62 @@
 import { useMemo, useState } from 'react';
-import { Coffee, Hourglass, Timer, UserCheck } from 'lucide-react';
+import { Coffee, Download, Hourglass, Timer, UserCheck } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAsync } from '@/lib/hooks';
-import { currentMonthKey, formatDate, formatHoursMinutes, formatMonthKey, formatTime } from '@/lib/time';
+import { formatDate, formatHoursMinutes, formatTime } from '@/lib/time';
 import { formatNumber } from '@/lib/format';
-import { Alert, Select } from '@/components/ui/forms';
+import { downloadCsv, toCsv } from '@/lib/csv';
+import { currentMonthRange, recentMonthKeys, type DateRange } from '@/lib/date-range';
+import { csvFilename, DateRangeFilter, matchesEmployee } from '@/components/ui/date-filter';
+import { Alert } from '@/components/ui/forms';
 import { Badge, PageHeader, SectionCard, StatCard } from '@/components/ui/primitives';
-import { DataTable, FilterBar, SearchInput } from '@/components/ui/data';
+import { DataTable, FilterBar } from '@/components/ui/data';
 import type { BreakRecord } from '@shared/types';
 
 type Row<T> = { [K in keyof T]: T[K] };
 type BreakRow = Row<BreakRecord>;
 
 export function BreaksPage() {
-  const [month, setMonth] = useState(currentMonthKey());
+  const [range, setRange] = useState<DateRange>(currentMonthRange());
   const [query, setQuery] = useState('');
 
-  const { data, loading, error } = useAsync(() => api.hrBreaks(month), [month]);
+  const { data, loading, error } = useAsync(
+    () => api.hrBreaks(undefined, range.from, range.to),
+    [range.from, range.to],
+  );
 
-  const months = useMemo(() => {
-    const list: string[] = [];
-    const base = new Date();
-    for (let i = 0; i < 12; i += 1) {
-      const date = new Date(base.getFullYear(), base.getMonth() - i, 1);
-      list.push(`${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`);
-    }
-    return list;
-  }, []);
+  const months = useMemo(() => recentMonthKeys(12), []);
 
   const rows = useMemo(() => {
     const all = (data ?? []) as BreakRow[];
-    const needle = query.trim().toLowerCase();
-    if (!needle) return all;
-    return all.filter((record) => record.employeeName.toLowerCase().includes(needle));
+    return all.filter((record) =>
+      matchesEmployee(query, [
+        record.employeeName,
+        record.employeeCode,
+        record.departmentName,
+        record.email,
+        record.designation,
+      ]),
+    );
   }, [data, query]);
+
+  function downloadCsvFile() {
+    const csv = toCsv(
+      ['Employee', 'Employee ID', 'Department', 'Designation', 'Email', 'Date', 'Break start', 'Break end', 'Duration', 'Closed by'],
+      rows.map((record) => [
+        record.employeeName,
+        record.employeeCode,
+        record.departmentName,
+        record.designation ?? '',
+        record.email ?? '',
+        record.workDate,
+        record.startAt,
+        record.endAt ?? '',
+        formatHoursMinutes(record.durationSeconds),
+        record.closedBy,
+      ]),
+    );
+    downloadCsv(csvFilename('breaks', range), csv);
+  }
 
   const stats = useMemo(() => {
     const all = (data ?? []) as BreakRow[];
@@ -103,6 +126,12 @@ export function BreaksPage() {
       <PageHeader
         title="Break Records"
         subtitle="Every break session with start, end and duration. Break time is never counted as working time."
+        actions={
+          <button type="button" className="btn-secondary btn-sm" onClick={downloadCsvFile}>
+            <Download size={15} />
+            Download CSV
+          </button>
+        }
       />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -135,24 +164,19 @@ export function BreaksPage() {
 
       <SectionCard
         title="Break register"
-        subtitle={`${formatMonthKey(month)} · ${rows.length} sessions`}
+        subtitle={`${range.label} · ${rows.length} sessions`}
         padded={false}
+        numberingToggle
       >
         <div className="border-b border-line p-4">
           <FilterBar>
-            <div className="w-[165px]">
-              <Select
-                label="Month"
-                value={month}
-                options={months.map((value) => ({ value, label: formatMonthKey(value) }))}
-                onChange={(e) => setMonth(e.target.value)}
-              />
-            </div>
-            <SearchInput
-              value={query}
-              onChange={setQuery}
-              placeholder="Search employee"
-              className="min-w-[220px] flex-1"
+            <DateRangeFilter
+              range={range}
+              onRangeChange={setRange}
+              months={months}
+              search={query}
+              onSearchChange={setQuery}
+              searchPlaceholder="Search employee, ID, email or designation"
             />
           </FilterBar>
         </div>
@@ -161,7 +185,7 @@ export function BreaksPage() {
           rows={rows}
           rowKey={(row) => row.id}
           loading={loading}
-          emptyTitle="No break records for this month"
+          emptyTitle="No break records for this period"
           emptyDescription="Break sessions appear here as soon as an employee starts and ends a break."
           emptyIcon={<Coffee size={22} />}
         />

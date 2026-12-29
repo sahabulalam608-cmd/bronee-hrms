@@ -209,6 +209,7 @@ export function PayrollPage() {
         title="Payroll sheet"
         subtitle={`${formatMonthKey(month)} · ${rows.length} payslips`}
         padded={false}
+        numberingToggle
       >
         <div className="border-b border-line p-4">
           <FilterBar>

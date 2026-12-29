@@ -137,6 +137,7 @@ export function BonusPage() {
         title="Bonus calculation"
         subtitle={`${formatMonthKey(month)} · calculated from approved attendance records`}
         padded={false}
+        numberingToggle
       >
         <div className="border-b border-line p-4">
           <FilterBar>
@@ -162,7 +163,7 @@ export function BonusPage() {
       </SectionCard>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
-        <SectionCard title="Bonus policy" subtitle="BRONEE Limited attendance bonus tiers">
+        <SectionCard title="Bonus policy" subtitle="BRONNE Limited attendance bonus tiers">
           <table className="w-full border-collapse">
             <thead>
               <tr className="table-head">

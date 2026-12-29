@@ -27,7 +27,6 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import { NumberingBar } from '@/components/ui/list-numbering';
 import { api } from '@/lib/api';
 import { useAsync } from '@/lib/hooks';
 import { formatDate, formatMonthKey, formatTime } from '@/lib/time';
@@ -74,7 +73,7 @@ export function DashboardPage() {
     <div className="space-y-5">
       <PageHeader
         title="HR Dashboard"
-        subtitle="Live workforce, attendance, applications and payroll overview for BRONEE Limited."
+        subtitle="Live workforce, attendance, applications and payroll overview for BRONNE Limited."
         actions={
           <Link to="/hr/attendance-review" className="btn-secondary btn-sm">
             <AlarmClock size={15} />
@@ -278,6 +277,7 @@ export function DashboardPage() {
         <SectionCard
           title="Late employees today"
           subtitle="Late arrivals already confirmed by the attendance engine"
+          numberingToggle
           action={
             <Link to="/hr/attendance" className="btn-ghost btn-sm">
               Attendance
@@ -288,31 +288,29 @@ export function DashboardPage() {
           {data.lateEmployees.length === 0 ? (
             <p className="px-5 py-8 text-center text-[13px] text-ink-faint">No late arrivals recorded today.</p>
           ) : (
-                        <div>
-              <NumberingBar className="mb-2" />
-              <ul className="serial-list divide-y divide-line">
+            <ul className="serial-list divide-y divide-line">
               {data.lateEmployees.map((late) => (
-              <li key={late.employeeId} className="flex items-center gap-3 px-5 py-3">
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-bad-soft text-bad">
-              <TriangleAlert size={15} />
-              </span>
-              <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13.5px] font-medium text-ink">{late.name}</span>
-              <span className="block truncate text-[12px] text-ink-faint">{late.department}</span>
-              </span>
-              <span className="shrink-0 text-[12.5px] text-ink-muted">
-              {late.punchIn ? formatTime(late.punchIn) : '—'}
-              </span>
-              </li>
+                <li key={late.employeeId} className="flex items-center gap-3 px-5 py-3">
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-bad-soft text-bad">
+                    <TriangleAlert size={15} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13.5px] font-medium text-ink">{late.name}</span>
+                    <span className="block truncate text-[12px] text-ink-faint">{late.department}</span>
+                  </span>
+                  <span className="shrink-0 text-[12.5px] text-ink-muted">
+                    {late.punchIn ? formatTime(late.punchIn) : '—'}
+                  </span>
+                </li>
               ))}
-              </ul>
-            </div>
+            </ul>
           )}
         </SectionCard>
 
         <SectionCard
           title="Pending applications"
           subtitle="Leave applications waiting for an HR decision"
+          numberingToggle
           action={
             <Link to="/hr/leave" className="btn-ghost btn-sm">
               Leave queue
@@ -323,22 +321,19 @@ export function DashboardPage() {
           {pending.length === 0 ? (
             <p className="px-5 py-8 text-center text-[13px] text-ink-faint">Nothing is pending right now.</p>
           ) : (
-                        <div>
-              <NumberingBar className="mb-2" />
-              <ul className="serial-list divide-y divide-line">
+            <ul className="serial-list divide-y divide-line">
               {pending.map((leave) => (
-              <li key={leave.id} className="flex items-center gap-3 px-5 py-3">
-              <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13.5px] font-medium text-ink">{leave.employeeName}</span>
-              <span className="block truncate text-[12px] text-ink-faint">
-              {leave.leaveType} · {leave.departmentName} · {formatDate(leave.fromDate)}
-              </span>
-              </span>
-              <Badge tone={approvalTone(leave.status)}>{leave.status}</Badge>
-              </li>
+                <li key={leave.id} className="flex items-center gap-3 px-5 py-3">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13.5px] font-medium text-ink">{leave.employeeName}</span>
+                    <span className="block truncate text-[12px] text-ink-faint">
+                      {leave.leaveType} · {leave.departmentName} · {formatDate(leave.fromDate)}
+                    </span>
+                  </span>
+                  <Badge tone={approvalTone(leave.status)}>{leave.status}</Badge>
+                </li>
               ))}
-              </ul>
-            </div>
+            </ul>
           )}
         </SectionCard>
       </div>

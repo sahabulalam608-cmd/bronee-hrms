@@ -1,18 +1,22 @@
 import { useMemo, useState } from 'react';
 import {
   ClipboardCheck,
+  Download,
   ShieldAlert,
   ShieldCheck,
   TriangleAlert,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAsync } from '@/lib/hooks';
-import { currentMonthKey, formatDate, formatDateTime, formatMonthKey, formatTime } from '@/lib/time';
+import { formatDate, formatDateTime, formatHoursMinutes, formatTime } from '@/lib/time';
 import { formatNumber } from '@/lib/format';
 import { attendanceTone, lateTone, shiftAccent } from '@/lib/status';
-import { Alert, Select, Textarea } from '@/components/ui/forms';
+import { downloadCsv, toCsv } from '@/lib/csv';
+import { currentMonthRange, recentMonthKeys, type DateRange } from '@/lib/date-range';
+import { csvFilename, DateRangeFilter, matchesEmployee } from '@/components/ui/date-filter';
+import { Alert, Textarea } from '@/components/ui/forms';
 import { Badge, MetaRow, PageHeader, SectionCard, StatCard } from '@/components/ui/primitives';
-import { DataTable } from '@/components/ui/data';
+import { DataTable, FilterBar } from '@/components/ui/data';
 import { ConfirmDialog, Modal, useToast } from '@/components/ui/overlay';
 import type { AttendanceRecord } from '@shared/types';
 
@@ -54,39 +58,84 @@ const REVIEW_ACTIONS = [
 
 export function AttendanceReviewPage() {
   const toast = useToast();
-  const [month, setMonth] = useState(currentMonthKey());
+  const [range, setRange] = useState<DateRange>(currentMonthRange());
+  const [query, setQuery] = useState('');
   const [reviewing, setReviewing] = useState<AttendanceRow | null>(null);
   const [action, setAction] = useState<string>('verify');
   const [note, setNote] = useState('');
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const { data, loading, error, reload } = useAsync(() => api.hrAttendance(month), [month]);
+  const { data, loading, error, reload } = useAsync(
+    () => api.hrAttendance(undefined, range.from, range.to),
+    [range.from, range.to],
+  );
   const { data: previousMonth } = useAsync(
-    () => api.hrAttendance(shiftMonth(month, -1)),
-    [month],
+    () => api.hrAttendance(undefined, shiftMonth(range.from.slice(0, 7), -1)),
+    [range.from],
   );
 
-  const months = useMemo(() => {
-    const list: string[] = [];
-    const base = new Date();
-    for (let i = 0; i < 6; i += 1) {
-      const date = new Date(base.getFullYear(), base.getMonth() - i, 1);
-      list.push(`${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`);
-    }
-    return list;
-  }, []);
+  const months = useMemo(() => recentMonthKeys(12), []);
 
   const queue = useMemo(() => {
     const records = (data?.records ?? []) as AttendanceRow[];
     return records.filter(
       (record) =>
-        record.attendanceStatus === 'Pending Review' ||
-        record.attendanceStatus === 'Verification Failed' ||
-        record.lateStatus === 'Pending Review' ||
-        record.lateStatus === 'Late',
+        (record.attendanceStatus === 'Pending Review' ||
+          record.attendanceStatus === 'Verification Failed' ||
+          record.lateStatus === 'Pending Review' ||
+          record.lateStatus === 'Late') &&
+        matchesEmployee(query, [
+          record.employeeName,
+          record.employeeCode,
+          record.departmentName,
+          record.email,
+          record.designation,
+        ]),
     );
-  }, [data]);
+  }, [data, query]);
+
+  function downloadCsvFile() {
+    const csv = toCsv(
+      [
+        'Employee',
+        'Employee ID',
+        'Department',
+        'Designation',
+        'Email',
+        'Shift',
+        'Date',
+        'Scheduled',
+        'Punch in',
+        'Clock out',
+        'Working time',
+        'Status',
+        'Late status',
+        'HR review',
+        'Reviewed by',
+        'Reviewed at',
+      ],
+      queue.map((record) => [
+        record.employeeName,
+        record.employeeCode,
+        record.departmentName,
+        record.designation ?? '',
+        record.email ?? '',
+        record.shiftName,
+        record.workDate,
+        record.scheduledStart ?? '',
+        record.punchIn ?? '',
+        record.clockOut ?? '',
+        formatHoursMinutes(record.totalWorkingSeconds),
+        record.attendanceStatus,
+        record.lateStatus,
+        record.hrReviewStatus,
+        record.reviewedBy ?? '',
+        record.reviewedAt ?? '',
+      ]),
+    );
+    downloadCsv(csvFilename('attendance-review', range), csv);
+  }
 
   const counts = useMemo(() => {
     const records = (data?.records ?? []) as AttendanceRow[];
@@ -248,6 +297,12 @@ export function AttendanceReviewPage() {
       <PageHeader
         title="Attendance Review & Late Login"
         subtitle="Records waiting for an HR decision — verification, late status and manual corrections."
+        actions={
+          <button type="button" className="btn-secondary btn-sm" onClick={downloadCsvFile}>
+            <Download size={15} />
+            Download CSV
+          </button>
+        }
       />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -265,18 +320,21 @@ export function AttendanceReviewPage() {
 
       <SectionCard
         title="Review queue"
-        subtitle={`${formatMonthKey(month)} · ${queue.length} records need attention`}
+        subtitle={`${range.label} · ${queue.length} records need attention`}
         padded={false}
+        numberingToggle
       >
         <div className="border-b border-line p-4">
-          <div className="w-[175px]">
-            <Select
-              label="Month"
-              value={month}
-              options={months.map((value) => ({ value, label: formatMonthKey(value) }))}
-              onChange={(e) => setMonth(e.target.value)}
+          <FilterBar>
+            <DateRangeFilter
+              range={range}
+              onRangeChange={setRange}
+              months={months}
+              search={query}
+              onSearchChange={setQuery}
+              searchPlaceholder="Search employee, ID, email or designation"
             />
-          </div>
+          </FilterBar>
         </div>
         <DataTable<AttendanceRow>
           columns={columns}
@@ -284,7 +342,7 @@ export function AttendanceReviewPage() {
           rowKey={(row) => row.id}
           loading={loading}
           emptyTitle="Nothing to review"
-          emptyDescription="Every attendance record for this month has been finalised."
+          emptyDescription="Every attendance record for this period has been finalised."
           emptyIcon={<ShieldCheck size={22} />}
         />
       </SectionCard>

@@ -194,6 +194,7 @@ export function DesignationsPage() {
         title="Designation list"
         subtitle={`${rows.length} of ${stats.total} designations shown`}
         padded={false}
+        numberingToggle
       >
         <div className="border-b border-line p-4">
           <FilterBar>

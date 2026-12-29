@@ -156,7 +156,9 @@ export function ApprovalsPage() {
         </Alert>
       )}
 
-      <SectionCard title="Approval queue" subtitle="Every registration submitted through the signup form">
+      <SectionCard title="Approval queue" subtitle="Every registration submitted through the signup form"
+        numberingToggle
+      >
         <Tabs
           className="mb-4"
           active={tab}

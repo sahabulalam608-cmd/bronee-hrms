@@ -1,13 +1,21 @@
 import { useMemo, useState } from 'react';
-import { CalendarCheck, CalendarClock, Mail, UserCheck, UserX } from 'lucide-react';
+import { CalendarCheck, CalendarClock, Download, Mail, UserCheck, UserX } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAsync } from '@/lib/hooks';
 import { currentMonthKey, formatDate, formatDateTime } from '@/lib/time';
 import { formatNumber } from '@/lib/format';
 import { approvalTone } from '@/lib/status';
+import { downloadCsv, toCsv } from '@/lib/csv';
+import {
+  currentMonthRange,
+  overlapsRange,
+  recentMonthKeys,
+  type DateRange,
+} from '@/lib/date-range';
+import { csvFilename, DateRangeFilter, matchesEmployee } from '@/components/ui/date-filter';
 import { Alert, Textarea } from '@/components/ui/forms';
 import { Badge, MetaRow, PageHeader, SectionCard, StatCard } from '@/components/ui/primitives';
-import { DataTable, Tabs } from '@/components/ui/data';
+import { DataTable, FilterBar, Tabs } from '@/components/ui/data';
 import { ConfirmDialog, Modal, useToast } from '@/components/ui/overlay';
 import type { LeaveApplication } from '@shared/types';
 
@@ -17,6 +25,8 @@ type LeaveRow = Row<LeaveApplication>;
 export function LeavePage() {
   const toast = useToast();
   const [tab, setTab] = useState('Pending');
+  const [range, setRange] = useState<DateRange>(currentMonthRange());
+  const [query, setQuery] = useState('');
   const [reviewing, setReviewing] = useState<LeaveRow | null>(null);
   const [decision, setDecision] = useState<'approve' | 'decline'>('approve');
   const [note, setNote] = useState('');
@@ -25,11 +35,28 @@ export function LeavePage() {
 
   const { data, loading, error, reload } = useAsync<LeaveApplication[]>(() => api.hrLeaves(), []);
 
-  const rows = useMemo(() => {
+  const months = useMemo(() => recentMonthKeys(12), []);
+
+  /** Every application whose leave period touches the window. */
+  const inWindow = useMemo(() => {
     const all = (data ?? []) as LeaveRow[];
-    if (tab === 'All') return all;
-    return all.filter((leave) => leave.status === tab);
-  }, [data, tab]);
+    return all.filter(
+      (leave) =>
+        overlapsRange(leave.fromDate, leave.toDate, range) &&
+        matchesEmployee(query, [
+          leave.employeeName,
+          leave.employeeCode,
+          leave.departmentName,
+          leave.email,
+          leave.designation,
+        ]),
+    );
+  }, [data, range, query]);
+
+  const rows = useMemo(() => {
+    if (tab === 'All' || tab === 'History') return inWindow;
+    return inWindow.filter((leave) => leave.status === tab);
+  }, [inWindow, tab]);
 
   const counts = useMemo(() => {
     const all = data ?? [];
@@ -140,11 +167,120 @@ export function LeavePage() {
     },
   ];
 
+  /** The history of every leave — when it was applied for and decided. */
+  const historyColumns = [
+    {
+      key: 'employeeName',
+      header: 'Employee',
+      render: (leave: LeaveRow) => (
+        <div className="min-w-0">
+          <p className="truncate text-[13.5px] font-medium text-ink">{leave.employeeName}</p>
+          <p className="truncate text-[11.5px] text-ink-faint">
+            {leave.employeeCode} · {leave.designation}
+          </p>
+        </div>
+      ),
+    },
+    { key: 'departmentName', header: 'Department' },
+    { key: 'leaveType', header: 'Leave type' },
+    {
+      key: 'period',
+      header: 'Leave period',
+      render: (leave: LeaveRow) => (
+        <span className="text-[13px] text-ink-soft">
+          {formatDate(leave.fromDate)} – {formatDate(leave.toDate)}
+        </span>
+      ),
+    },
+    {
+      key: 'totalDays',
+      header: 'Days',
+      align: 'right' as const,
+      render: (leave: LeaveRow) => (
+        <span className="text-[13px] text-ink-muted">{leave.totalDays}</span>
+      ),
+    },
+    {
+      key: 'submittedAt',
+      header: 'Applied on',
+      render: (leave: LeaveRow) => (
+        <span className="text-[13px] text-ink-muted">{formatDateTime(leave.submittedAt)}</span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (leave: LeaveRow) => <Badge tone={approvalTone(leave.status)}>{leave.status}</Badge>,
+    },
+    {
+      key: 'approvedAt',
+      header: 'Decided on',
+      render: (leave: LeaveRow) => (
+        <span className="text-[13px] text-ink-muted">
+          {leave.approvedAt ? formatDateTime(leave.approvedAt) : 'Not decided'}
+        </span>
+      ),
+    },
+    {
+      key: 'decidedBy',
+      header: 'Decided by',
+      render: (leave: LeaveRow) => (
+        <span className="text-[13px] text-ink-soft">{leave.decidedBy ?? '—'}</span>
+      ),
+    },
+  ];
+
+  function downloadCsvFile() {
+    const csv = toCsv(
+      [
+        'Application ID',
+        'Employee',
+        'Employee ID',
+        'Department',
+        'Designation',
+        'Email',
+        'Leave type',
+        'From date',
+        'To date',
+        'Total days',
+        'Applied on',
+        'Status',
+        'Decided on',
+        'Decided by',
+        'Reason',
+      ],
+      rows.map((leave) => [
+        leave.applicationId,
+        leave.employeeName,
+        leave.employeeCode,
+        leave.departmentName,
+        leave.designation,
+        leave.email,
+        leave.leaveType,
+        leave.fromDate,
+        leave.toDate,
+        leave.totalDays,
+        leave.submittedAt,
+        leave.status,
+        leave.approvedAt ?? '',
+        leave.decidedBy ?? '',
+        leave.reason,
+      ]),
+    );
+    downloadCsv(csvFilename('leave', range), csv);
+  }
+
   return (
     <div className="space-y-5">
       <PageHeader
         title="Leave Management"
         subtitle="Review leave applications, record the decision reason and notify the applicant."
+        actions={
+          <button type="button" className="btn-secondary btn-sm" onClick={downloadCsvFile}>
+            <Download size={15} />
+            Download CSV
+          </button>
+        }
       />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -170,7 +306,23 @@ export function LeavePage() {
         </Alert>
       )}
 
-      <SectionCard title="Leave applications" subtitle={`${rows.length} of ${counts.total} applications shown`}>
+      <SectionCard
+        title="Leave applications"
+        subtitle={`${range.label} · ${rows.length} of ${counts.total} applications shown`}
+        numberingToggle
+      >
+        <div className="mb-4">
+          <FilterBar>
+            <DateRangeFilter
+              range={range}
+              onRangeChange={setRange}
+              months={months}
+              search={query}
+              onSearchChange={setQuery}
+              searchPlaceholder="Search employee, ID, email or designation"
+            />
+          </FilterBar>
+        </div>
         <Tabs
           className="mb-4"
           active={tab}
@@ -180,17 +332,30 @@ export function LeavePage() {
             { key: 'Approved', label: 'Approved', count: counts.approved },
             { key: 'Declined', label: 'Declined', count: counts.declined },
             { key: 'All', label: 'All', count: counts.total },
+            { key: 'History', label: 'History', count: inWindow.length },
           ]}
         />
-        <DataTable<LeaveRow>
-          columns={columns}
-          rows={rows}
-          rowKey={(row) => row.id}
-          loading={loading}
-          emptyTitle="No applications in this state"
-          emptyDescription="New leave applications appear here as soon as an employee submits them."
-          emptyIcon={<CalendarClock size={22} />}
-        />
+        {tab === 'History' ? (
+          <DataTable<LeaveRow>
+            columns={historyColumns}
+            rows={rows}
+            rowKey={(row) => row.id}
+            loading={loading}
+            emptyTitle="No leave in this period"
+            emptyDescription="The history shows every application — when it was applied for and decided."
+            emptyIcon={<CalendarCheck size={22} />}
+          />
+        ) : (
+          <DataTable<LeaveRow>
+            columns={columns}
+            rows={rows}
+            rowKey={(row) => row.id}
+            loading={loading}
+            emptyTitle="No applications in this state"
+            emptyDescription="New leave applications appear here as soon as an employee submits them."
+            emptyIcon={<CalendarClock size={22} />}
+          />
+        )}
       </SectionCard>
 
       <Modal

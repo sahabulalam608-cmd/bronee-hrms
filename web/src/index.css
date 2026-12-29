@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 /* ------------------------------------------------------------------ *
- * BRONEE HRMS — design tokens
+ * BRONNE HRMS — design tokens
  * Premium enterprise UI with iOS-inspired interactions.
  * Light surface, soft shadows, restrained violet accent.
  * ------------------------------------------------------------------ */
@@ -297,102 +297,22 @@
 
 
 /* ------------------------------------------------------------------ *
- * Login hero
- *
- * A floating logo inside a slowly rotating gradient ring. The ring is a
- * hollow CSS gradient border and the float and the spin are plain keyframes
- * — no library, no canvas.
- * ------------------------------------------------------------------ */
-
-@keyframes logoFloat {
-  0%,
-  100% {
-    transform: translateY(0) scale(1);
-  }
-  50% {
-    transform: translateY(-5px) scale(1.015);
-  }
-}
-
-@keyframes ringSpin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes logoPop {
-  0% {
-    transform: scale(1);
-  }
-  40% {
-    transform: scale(1.14);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-
-.login-hero {
-  position: relative;
-  display: flex;
-  width: 92px;
-  height: 92px;
-  align-items: center;
-  justify-content: center;
-}
-
-.login-hero__ring {
-  position: absolute;
-  inset: -7px;
-  border-radius: 28px;
-  border: 2px solid transparent;
-  background: linear-gradient(135deg, #7c3aed, #2563eb, #f97316) border-box;
-  -webkit-mask: linear-gradient(#fff 0 0) padding-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  opacity: 0.38;
-  animation: ringSpin 9s linear infinite;
-}
-
-.login-hero__logo {
-  position: relative;
-  z-index: 2;
-  width: 92px;
-  height: 92px;
-  border-radius: 22px;
-  object-fit: cover;
-  box-shadow: 0 10px 26px rgba(124, 58, 237, 0.28);
-  animation: logoFloat 4.5s ease-in-out infinite;
-}
-
-/* On a successful sign-in the ring fades out and the logo pops once. */
-.login-card.done .login-hero__ring {
-  animation: none;
-  opacity: 0;
-  transition: opacity 0.3s ease;
-}
-
-.login-card.done .login-hero__logo {
-  animation: logoPop 0.55s cubic-bezier(0.2, 1.4, 0.4, 1);
-}
-
-/* ------------------------------------------------------------------ *
  * Serial numbering
  *
  * Lists outside the tables are numbered with a CSS counter, so the
- * switch above each list turns every list on the site at once.
+ * switch in the page header turns every list on the site at once.
  * ------------------------------------------------------------------ */
 
 html[data-list-numbering='on'] .serial-list {
-  counter-reset: bronee-serial;
+  counter-reset: bronne-serial;
 }
 
 html[data-list-numbering='on'] .serial-list > li {
-  counter-increment: bronee-serial;
+  counter-increment: bronne-serial;
 }
 
 html[data-list-numbering='on'] .serial-list > li::before {
-  content: counter(bronee-serial) '.';
+  content: counter(bronne-serial) '.';
   display: inline-block;
   min-width: 1.4rem;
   font-size: 12px;
@@ -408,56 +328,126 @@ html[data-list-numbering='on'] .serial-list > li.flex::before {
 }
 
 /* ------------------------------------------------------------------ *
- * Display mode (phone)
+ * Brand mark
  *
- * On a touch screen the document itself scrolls in both display modes, so a
- * single finger scrolls and pans everywhere after a pinch zoom. Nothing is
- * trapped inside a fixed-height shell. Mouse users keep the app shell.
+ * The BRONNE mark inside a rotating gradient ring. The ring is a hollow
+ * gradient border (the mask trick) and only the ring spins — the glyph never
+ * turns, it floats gently up and down. The same lockup is used on the
+ * sign-in hero, the sign-up and password pages and in the portal sidebars,
+ * so the brand reads the same everywhere.
+ *
+ * The `login-hero` names stay beside the `brand-mark` ones: the sign-in
+ * checks look for them.
  * ------------------------------------------------------------------ */
 
-@media (pointer: coarse), (max-width: 1023px) {
-  html,
-  body,
-  #root {
-    height: auto;
-    min-height: 100%;
+@keyframes logoFloat {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
   }
-
-  /* No overscroll lock: a gesture that reaches the end of a list or of the
-     page carries on instead of dying at the edge. */
-  body {
-    overscroll-behavior: auto;
-    touch-action: auto;
-  }
-
-  .app-shell {
-    height: auto;
-    max-height: none;
-    min-height: 100dvh;
-  }
-
-  .app-sidebar {
-    position: sticky;
-    top: 0;
-    height: 100dvh;
-  }
-
-  /* The page is the scroller here, never the shell. */
-  .app-main {
-    height: auto;
-    max-height: none;
-    overflow: visible !important;
-    -webkit-overflow-scrolling: auto;
-  }
-
-  .scroll-touch {
-    overscroll-behavior: auto;
+  50% {
+    transform: translateY(var(--mark-float, -5px)) scale(var(--mark-float-scale, 1.015));
   }
 }
 
-/* The browser/desktop switch only means something on a touch screen. */
-@media (pointer: fine) {
-  .view-mode-toggle {
-    display: none;
+@keyframes ringSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes logoPop {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  45% {
+    transform: translateY(-5px) scale(1.14);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+.brand-mark {
+  --mark-size: 92px;
+  --mark-inset: -7px;
+  --mark-radius: 28px;
+  --mark-stroke: 2px;
+  --mark-float: -5px;
+  --mark-float-scale: 1.015;
+  position: relative;
+  display: inline-flex;
+  width: var(--mark-size);
+  height: var(--mark-size);
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+}
+
+/* The portal headers and the mobile drawer carry the small lockup. */
+.brand-mark--sm {
+  --mark-size: 36px;
+  --mark-inset: -3px;
+  --mark-radius: 11px;
+  --mark-stroke: 1px;
+  --mark-float: -2px;
+  --mark-float-scale: 1.01;
+}
+
+/* The brand lockup above the sign-up and password forms. */
+.brand-mark--md {
+  --mark-size: 44px;
+  --mark-inset: -4px;
+  --mark-radius: 13px;
+  --mark-stroke: 1px;
+  --mark-float: -2px;
+  --mark-float-scale: 1.012;
+}
+
+.brand-mark-mark {
+  position: relative;
+  z-index: 2;
+  width: var(--mark-size);
+  height: var(--mark-size);
+  border-radius: 0;
+  object-fit: contain;
+  animation: logoFloat 4.5s ease-in-out infinite;
+}
+
+.brand-mark-ring {
+  position: absolute;
+  inset: var(--mark-inset);
+  /* The rounded square frames the glyph the way it always has; a circle
+     crosses the diagonal strokes and reads as unsteady. */
+  border-radius: var(--mark-radius);
+  border: var(--mark-stroke) solid transparent;
+  background: linear-gradient(135deg, #7c3aed, #2563eb, #f97316) border-box;
+  -webkit-mask:
+    linear-gradient(#fff 0 0) padding-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) padding-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  opacity: 0.38;
+  animation: ringSpin 9s linear infinite;
+}
+
+/* Success — the ring fades away and the mark pops once. */
+.brand-mark-done .brand-mark-ring {
+  animation: ringSpin 9s linear infinite;
+  opacity: 0;
+  transition: opacity 0.3s ease-out;
+}
+
+.brand-mark-done .brand-mark-mark {
+  animation: logoPop 0.55s cubic-bezier(0.2, 1.4, 0.4, 1) 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brand-mark-mark,
+  .brand-mark-ring {
+    animation: none;
   }
 }

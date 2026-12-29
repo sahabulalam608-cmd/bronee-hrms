@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Pencil, Users } from 'lucide-react';
+import { Check, Copy, KeyRound, Pencil, Users } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAsync } from '@/lib/hooks';
-import { formatDate } from '@/lib/time';
+import { formatDate, formatDateTime } from '@/lib/time';
 import { formatNumber } from '@/lib/format';
 import { approvalTone } from '@/lib/status';
 import { Alert, Input, Select } from '@/components/ui/forms';
@@ -10,7 +10,7 @@ import { Avatar, Badge, PageHeader, SectionCard, StatCard } from '@/components/u
 import { DataTable, FilterBar, SearchInput } from '@/components/ui/data';
 import { Modal, useToast } from '@/components/ui/overlay';
 import { ACCOUNT_STATUS, SHIFTS } from '@shared/constants';
-import type { Department, Employee } from '@shared/types';
+import type { Department, Employee, PasswordResetTicket } from '@shared/types';
 
 type Row<T> = { [K in keyof T]: T[K] };
 type EmployeeRow = Row<Employee>;
@@ -40,6 +40,10 @@ export function EmployeesPage() {
   const [editing, setEditing] = useState<EmployeeRow | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
+  const [resetTarget, setResetTarget] = useState<EmployeeRow | null>(null);
+  const [ticket, setTicket] = useState<PasswordResetTicket | null>(null);
+  const [resetting, setResetting] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const { data: employees, loading, error, reload } = useAsync<Employee[]>(() => api.hrEmployees(), []);
   const { data: departments } = useAsync<Department[]>(() => api.hrDepartments(), []);
@@ -114,6 +118,37 @@ export function EmployeesPage() {
       reportingManager: employee.reportingManager ?? '',
       joiningDate: employee.joiningDate,
     });
+  }
+
+  function openReset(employee: EmployeeRow) {
+    setResetTarget(employee);
+    setTicket(null);
+    setCopied(false);
+  }
+
+  async function createReset() {
+    if (!resetTarget) return;
+    setResetting(true);
+    try {
+      const result = await api.hrResetPassword(resetTarget.id);
+      setTicket(result);
+      toast.success('Reset code created', `${resetTarget.fullName} can set a new password within 30 minutes.`);
+    } catch (err) {
+      toast.error('Could not reset the password', err instanceof Error ? err.message : undefined);
+    } finally {
+      setResetting(false);
+    }
+  }
+
+  async function copyLink() {
+    if (!ticket) return;
+    try {
+      await navigator.clipboard.writeText(ticket.link);
+      setCopied(true);
+      toast.success('Link copied', 'Send it to the employee.');
+    } catch {
+      toast.warning('Copy the link manually', 'The browser blocked the clipboard.');
+    }
   }
 
   async function save() {
@@ -196,14 +231,25 @@ export function EmployeesPage() {
       header: '',
       align: 'right' as const,
       render: (employee: EmployeeRow) => (
-        <button
-          type="button"
-          className="btn-icon h-8 w-8"
-          onClick={() => openEdit(employee)}
-          aria-label={`Edit ${employee.fullName}`}
-        >
-          <Pencil size={15} />
-        </button>
+        <div className="flex items-center justify-end gap-1">
+          <button
+            type="button"
+            className="btn-icon h-8 w-8"
+            onClick={() => openReset(employee)}
+            aria-label={`Reset the password of ${employee.fullName}`}
+            title="Reset password"
+          >
+            <KeyRound size={15} />
+          </button>
+          <button
+            type="button"
+            className="btn-icon h-8 w-8"
+            onClick={() => openEdit(employee)}
+            aria-label={`Edit ${employee.fullName}`}
+          >
+            <Pencil size={15} />
+          </button>
+        </div>
       ),
     },
   ];
@@ -237,6 +283,7 @@ export function EmployeesPage() {
         title="Employee directory"
         subtitle={`${rows.length} of ${stats.total} employees shown`}
         padded={false}
+        numberingToggle
       >
         <div className="border-b border-line p-4">
           <FilterBar>
@@ -298,6 +345,20 @@ export function EmployeesPage() {
         size="lg"
         footer={
           <>
+            <button
+              type="button"
+              className="btn-ghost mr-auto"
+              onClick={() => {
+                const target = editing;
+                setEditing(null);
+                setDraft(null);
+                if (target) openReset(target);
+              }}
+              disabled={saving}
+            >
+              <KeyRound size={15} />
+              Reset password
+            </button>
             <button
               type="button"
               className="btn-secondary"
@@ -408,6 +469,76 @@ export function EmployeesPage() {
               onChange={(e) => setDraft({ ...draft, joiningDate: e.target.value })}
             />
           </div>
+        )}
+      </Modal>
+
+      {/* ---------------- password reset ---------------- */}
+      <Modal
+        open={Boolean(resetTarget)}
+        onClose={() => {
+          setResetTarget(null);
+          setTicket(null);
+        }}
+        title="Reset password"
+        description={resetTarget ? `${resetTarget.fullName} · ${resetTarget.email}` : undefined}
+        footer={
+          ticket ? (
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => {
+                setResetTarget(null);
+                setTicket(null);
+              }}
+            >
+              Done
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setResetTarget(null)}
+                disabled={resetting}
+              >
+                Cancel
+              </button>
+              <button type="button" className="btn-primary" onClick={createReset} disabled={resetting}>
+                {resetting ? 'Creating…' : 'Create reset code'}
+              </button>
+            </>
+          )
+        }
+      >
+        {ticket ? (
+          <div className="space-y-3">
+            <div className="rounded-xl border border-line bg-surface-raised px-4 py-3">
+              <p className="text-[11.5px] uppercase tracking-[0.08em] text-ink-faint">Reset code</p>
+              <p className="mt-1 font-mono text-[15px] tracking-[0.12em] text-ink">{ticket.code}</p>
+            </div>
+            <p className="text-[12.5px] leading-relaxed text-ink-muted">
+              The employee sets a new password with this code. It works until{' '}
+              <span className="font-medium text-ink">{formatDateTime(ticket.expiresAt)}</span> — 30
+              minutes from now. The code is emailed to {ticket.email} as well.
+            </p>
+            <div className="flex items-end gap-2">
+              <Input
+                label="Link for the employee"
+                readOnly
+                value={ticket.link}
+                className="font-mono text-[12px]"
+              />
+              <button type="button" className="btn-secondary mb-0.5" onClick={copyLink}>
+                {copied ? <Check size={15} /> : <Copy size={15} />}
+                {copied ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <Alert tone="info" title="A one-time code is created">
+            HR can reset the password of any employee. The code works once and only for the next 30
+            minutes — the employee sets a new password with it on the reset page.
+          </Alert>
         )}
       </Modal>
     </div>

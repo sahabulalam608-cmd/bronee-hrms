@@ -123,6 +123,7 @@ export function AuditPage() {
         title="Audit trail"
         subtitle={`${rows.length} of ${stats.total} entries shown`}
         padded={false}
+        numberingToggle
       >
         <div className="border-b border-line p-4">
           <FilterBar>

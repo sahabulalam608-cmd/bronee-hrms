@@ -1,49 +1,86 @@
 import { useMemo, useState } from 'react';
-import { CalendarDays, Clock4, Timer, UserCheck, UserX } from 'lucide-react';
+import { CalendarDays, Clock4, Download, Timer, UserCheck, UserX } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAsync } from '@/lib/hooks';
-import { currentMonthKey, formatDate, formatHoursMinutes, formatMonthKey, formatTime } from '@/lib/time';
+import { formatDate, formatHoursMinutes, formatTime } from '@/lib/time';
 import { formatNumber } from '@/lib/format';
 import { attendanceTone, lateTone, shiftAccent } from '@/lib/status';
+import { downloadCsv, toCsv } from '@/lib/csv';
+import { currentMonthRange, recentMonthKeys, type DateRange } from '@/lib/date-range';
+import { csvFilename, DateRangeFilter, matchesEmployee } from '@/components/ui/date-filter';
 import { Alert, Select } from '@/components/ui/forms';
 import { Badge, PageHeader, SectionCard, StatCard } from '@/components/ui/primitives';
-import { DataTable, FilterBar, SearchInput } from '@/components/ui/data';
+import { DataTable, FilterBar } from '@/components/ui/data';
 import type { AttendanceRecord } from '@shared/types';
 
 type Row<T> = { [K in keyof T]: T[K] };
 type AttendanceRow = Row<AttendanceRecord>;
 
 export function AttendancePage() {
-  const [month, setMonth] = useState(currentMonthKey());
+  const [range, setRange] = useState<DateRange>(currentMonthRange());
   const [department, setDepartment] = useState('');
   const [status, setStatus] = useState('');
   const [query, setQuery] = useState('');
 
-  const { data, loading, error } = useAsync(() => api.hrAttendance(month), [month]);
+  const { data, loading, error } = useAsync(
+    () => api.hrAttendance(undefined, range.from, range.to),
+    [range.from, range.to],
+  );
 
-  const months = useMemo(() => {
-    const list: string[] = [];
-    const base = new Date();
-    for (let i = 0; i < 12; i += 1) {
-      const date = new Date(base.getFullYear(), base.getMonth() - i, 1);
-      list.push(`${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`);
-    }
-    return list;
-  }, []);
+  const months = useMemo(() => recentMonthKeys(12), []);
 
   const rows = useMemo(() => {
     const all = (data?.records ?? []) as AttendanceRow[];
-    const needle = query.trim().toLowerCase();
     return all.filter((record) => {
       if (department && record.departmentName !== department) return false;
       if (status && record.attendanceStatus !== status) return false;
-      if (!needle) return true;
-      return [record.employeeName, record.employeeCode, record.departmentName]
-        .join(' ')
-        .toLowerCase()
-        .includes(needle);
+      return matchesEmployee(query, [
+        record.employeeName,
+        record.employeeCode,
+        record.departmentName,
+        record.email,
+        record.designation,
+      ]);
     });
   }, [data, department, status, query]);
+
+  function downloadCsvFile() {
+    const csv = toCsv(
+      [
+        'Employee',
+        'Employee ID',
+        'Department',
+        'Designation',
+        'Email',
+        'Shift',
+        'Date',
+        'Scheduled',
+        'Punch in',
+        'Clock out',
+        'Working time',
+        'Status',
+        'Late status',
+        'HR review',
+      ],
+      rows.map((record) => [
+        record.employeeName,
+        record.employeeCode,
+        record.departmentName,
+        record.designation ?? '',
+        record.email ?? '',
+        record.shiftName,
+        record.workDate,
+        record.scheduledStart ?? '',
+        record.punchIn ?? '',
+        record.clockOut ?? '',
+        formatHoursMinutes(record.totalWorkingSeconds),
+        record.attendanceStatus,
+        record.lateStatus,
+        record.hrReviewStatus,
+      ]),
+    );
+    downloadCsv(csvFilename('attendance', range), csv);
+  }
 
   const departments = useMemo(
     () => Array.from(new Set((data?.records ?? []).map((record) => record.departmentName))).sort(),
@@ -144,7 +181,13 @@ export function AttendancePage() {
     <div className="space-y-5">
       <PageHeader
         title="Attendance Management"
-        subtitle="Monthly attendance register with punch times, working hours and verification status."
+        subtitle="Attendance register with punch times, working hours and verification status."
+        actions={
+          <button type="button" className="btn-secondary btn-sm" onClick={downloadCsvFile}>
+            <Download size={15} />
+            Download CSV
+          </button>
+        }
       />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
@@ -177,20 +220,21 @@ export function AttendancePage() {
       )}
 
       <SectionCard
-        title="Monthly attendance register"
-        subtitle={`${formatMonthKey(month)} · ${rows.length} records shown`}
+        title="Attendance register"
+        subtitle={`${range.label} · ${rows.length} records shown`}
         padded={false}
+        numberingToggle
       >
         <div className="border-b border-line p-4">
           <FilterBar>
-            <div className="w-[165px]">
-              <Select
-                label="Month"
-                value={month}
-                options={months.map((value) => ({ value, label: formatMonthKey(value) }))}
-                onChange={(e) => setMonth(e.target.value)}
-              />
-            </div>
+            <DateRangeFilter
+              range={range}
+              onRangeChange={setRange}
+              months={months}
+              search={query}
+              onSearchChange={setQuery}
+              searchPlaceholder="Search employee, ID, email or designation"
+            />
             <div className="w-[190px]">
               <Select
                 label="Department"
@@ -209,12 +253,6 @@ export function AttendancePage() {
                 onChange={(e) => setStatus(e.target.value)}
               />
             </div>
-            <SearchInput
-              value={query}
-              onChange={setQuery}
-              placeholder="Search employee or ID"
-              className="min-w-[220px] flex-1"
-            />
           </FilterBar>
         </div>
 
@@ -223,7 +261,7 @@ export function AttendancePage() {
           rows={rows}
           rowKey={(row) => row.id}
           loading={loading}
-          emptyTitle="No attendance records for this month"
+          emptyTitle="No attendance records for this period"
           emptyDescription="Attendance records appear as soon as employees punch in."
           emptyIcon={<CalendarDays size={22} />}
         />

@@ -1,15 +1,22 @@
 import { useMemo, useState } from 'react';
-import { AlarmClockCheck, Clock, Hourglass, Timer, UserCheck, UserX } from 'lucide-react';
+import { AlarmClockCheck, Clock, Download, Hourglass, Timer, UserCheck, UserX } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAsync } from '@/lib/hooks';
 import { formatDate, formatDateTime, formatMinutes } from '@/lib/time';
-import { formatMoney, formatNumber } from '@/lib/format';
+import { formatNumber } from '@/lib/format';
 import { approvalTone } from '@/lib/status';
+import { downloadCsv, toCsv } from '@/lib/csv';
+import {
+  currentMonthRange,
+  inRange,
+  recentMonthKeys,
+  type DateRange,
+} from '@/lib/date-range';
+import { csvFilename, DateRangeFilter, matchesEmployee } from '@/components/ui/date-filter';
 import { Alert, Input, Textarea } from '@/components/ui/forms';
 import { Badge, MetaRow, PageHeader, SectionCard, StatCard } from '@/components/ui/primitives';
-import { DataTable, Tabs } from '@/components/ui/data';
+import { DataTable, FilterBar, Tabs } from '@/components/ui/data';
 import { ConfirmDialog, Modal, useToast } from '@/components/ui/overlay';
-import { OVERTIME_RATE_PER_HOUR } from '@shared/constants';
 import type { OvertimeRequest } from '@shared/types';
 
 type Row<T> = { [K in keyof T]: T[K] };
@@ -18,6 +25,8 @@ type OvertimeRow = Row<OvertimeRequest>;
 export function OvertimePage() {
   const toast = useToast();
   const [tab, setTab] = useState('Pending');
+  const [range, setRange] = useState<DateRange>(currentMonthRange());
+  const [query, setQuery] = useState('');
   const [reviewing, setReviewing] = useState<OvertimeRow | null>(null);
   const [decision, setDecision] = useState<'approve' | 'decline'>('approve');
   const [approvedStart, setApprovedStart] = useState('');
@@ -27,15 +36,53 @@ export function OvertimePage() {
   const [busy, setBusy] = useState(false);
 
   const { data, loading, error, reload } = useAsync<OvertimeRequest[]>(() => api.hrOvertime(), []);
-  const { data: settings } = useAsync(() => api.hrSettings(), []);
-  /** Overtime is paid at a flat rate per hour (§9). */
-  const otRatePerHour = settings?.otRatePerHour ?? OVERTIME_RATE_PER_HOUR;
+
+  const months = useMemo(() => recentMonthKeys(12), []);
+
+  /** Every published roster, so the shift of the overtime day can be shown. */
+  const { data: rosterVersions } = useAsync(() => api.hrRosterVersions(), []);
+  const publishedIds = useMemo(
+    () =>
+      (rosterVersions ?? [])
+        .filter((version) => version.status === 'Published')
+        .map((version) => version.id)
+        .join('|'),
+    [rosterVersions],
+  );
+  const { data: rosterEntries } = useAsync(async () => {
+    const ids = publishedIds ? publishedIds.split('|') : [];
+    if (!ids.length) return [];
+    const lists = await Promise.all(ids.map((id) => api.hrRosterEntries(id)));
+    return lists.flat();
+  }, [publishedIds]);
+  const shiftLookup = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const entry of rosterEntries ?? []) {
+      map.set(`${entry.employeeId}|${entry.date}`, entry.shiftName);
+    }
+    return map;
+  }, [rosterEntries]);
+
+  const shiftFor = (request: OvertimeRow): string =>
+    shiftLookup.get(`${request.employeeId}|${request.workDate}`) ?? '—';
+
+  /** Every request whose work date falls inside the window. */
+  const inWindow = useMemo(() => {
+    const all = (data ?? []) as OvertimeRow[];
+    return all.filter(
+      (request) =>
+        inRange(request.workDate, range) &&
+        matchesEmployee(query, [
+          request.employeeName,
+          request.departmentName,
+        ]),
+    );
+  }, [data, range, query]);
 
   const rows = useMemo(() => {
-    const all = (data ?? []) as OvertimeRow[];
-    if (tab === 'All') return all;
-    return all.filter((request) => request.status === tab);
-  }, [data, tab]);
+    if (tab === 'All' || tab === 'History') return inWindow;
+    return inWindow.filter((request) => request.status === tab);
+  }, [inWindow, tab]);
 
   const counts = useMemo(() => {
     const all = data ?? [];
@@ -144,19 +191,6 @@ export function OvertimePage() {
       ),
     },
     {
-      key: 'amount',
-      header: 'Amount',
-      align: 'right' as const,
-      render: (request: OvertimeRow) => {
-        const minutes = request.approvedMinutes || 0;
-        return (
-          <span className="font-mono text-[13px] tabular-nums text-ink">
-            {formatMoney(Math.round((minutes / 60) * otRatePerHour))}
-          </span>
-        );
-      },
-    },
-    {
       key: 'status',
       header: 'Status',
       render: (request: OvertimeRow) => (
@@ -180,14 +214,136 @@ export function OvertimePage() {
     },
   ];
 
+  /** The history of every overtime — the shift, the window and the decision. */
+  const historyColumns = [
+    {
+      key: 'employeeName',
+      header: 'Employee',
+      render: (request: OvertimeRow) => (
+        <div className="min-w-0">
+          <p className="truncate text-[13.5px] font-medium text-ink">{request.employeeName}</p>
+          <p className="truncate text-[11.5px] text-ink-faint">{request.departmentName}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'workDate',
+      header: 'Date',
+      render: (request: OvertimeRow) => (
+        <span className="text-[13px] text-ink-muted">{formatDate(request.workDate)}</span>
+      ),
+    },
+    {
+      key: 'shift',
+      header: 'Shift',
+      render: (request: OvertimeRow) => (
+        <span className="text-[13px] text-ink-soft">{shiftFor(request)}</span>
+      ),
+    },
+    {
+      key: 'window',
+      header: 'Overtime window',
+      render: (request: OvertimeRow) => (
+        <span className="text-[13px] text-ink-soft">
+          {request.approvedStart ?? request.requestedStart ?? '—'} –{' '}
+          {request.approvedEnd ?? request.requestedEnd ?? '—'}
+          <span className="block text-[11.5px] text-ink-faint">
+            {formatMinutes(request.approvedMinutes || request.requestedMinutes)}{' '}
+            {request.approvedMinutes ? 'approved' : 'requested'}
+          </span>
+        </span>
+      ),
+    },
+    {
+      key: 'actualMinutes',
+      header: 'Actual',
+      align: 'right' as const,
+      render: (request: OvertimeRow) => (
+        <span className="font-mono text-[13px] tabular-nums text-ink">
+          {request.actualMinutes != null ? formatMinutes(request.actualMinutes) : '—'}
+        </span>
+      ),
+    },
+    {
+      key: 'createdAt',
+      header: 'Applied on',
+      render: (request: OvertimeRow) => (
+        <span className="text-[13px] text-ink-muted">{formatDateTime(request.createdAt)}</span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (request: OvertimeRow) => <Badge tone={approvalTone(request.status)}>{request.status}</Badge>,
+    },
+    {
+      key: 'decidedAt',
+      header: 'Decided on',
+      render: (request: OvertimeRow) => (
+        <span className="text-[13px] text-ink-muted">
+          {request.decidedAt ? formatDateTime(request.decidedAt) : 'Not decided'}
+        </span>
+      ),
+    },
+    {
+      key: 'decidedBy',
+      header: 'Decided by',
+      render: (request: OvertimeRow) => (
+        <span className="text-[13px] text-ink-soft">{request.decidedBy ?? '—'}</span>
+      ),
+    },
+  ];
+
+  function downloadCsvFile() {
+    const csv = toCsv(
+      [
+        'Employee',
+        'Department',
+        'Work date',
+        'Shift',
+        'Requested window',
+        'Approved window',
+        'Approved hours',
+        'Actual hours',
+        'Applied on',
+        'Status',
+        'Decided on',
+        'Decided by',
+        'Reason',
+      ],
+      rows.map((request) => [
+        request.employeeName,
+        request.departmentName,
+        request.workDate,
+        shiftFor(request),
+        `${request.requestedStart ?? ''} - ${request.requestedEnd ?? ''}`,
+        `${request.approvedStart ?? ''} - ${request.approvedEnd ?? ''}`,
+        formatMinutes(request.approvedMinutes),
+        request.actualMinutes != null ? formatMinutes(request.actualMinutes) : '',
+        request.createdAt,
+        request.status,
+        request.decidedAt ?? '',
+        request.decidedBy ?? '',
+        request.reason,
+      ]),
+    );
+    downloadCsv(csvFilename('overtime', range), csv);
+  }
+
   return (
     <div className="space-y-5">
       <PageHeader
         title="Overtime Management"
         subtitle="Approve overtime with the exact start and end time — unapproved extra time is never paid."
+        actions={
+          <button type="button" className="btn-secondary btn-sm" onClick={downloadCsvFile}>
+            <Download size={15} />
+            Download CSV
+          </button>
+        }
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Pending requests"
           value={formatNumber(counts.pending)}
@@ -213,18 +369,6 @@ export function OvertimePage() {
           icon={<Timer size={17} />}
           hint="Recorded from the employee session"
         />
-        <StatCard
-          label="Overtime cost"
-          value={formatMoney(
-            Math.round(
-              ((data ?? []).reduce((sum, request) => sum + request.approvedMinutes, 0) / 60) *
-                otRatePerHour,
-            ),
-          )}
-          tone="ok"
-          icon={<AlarmClockCheck size={17} />}
-          hint={`${formatMoney(otRatePerHour)} per approved overtime hour`}
-        />
       </div>
 
       {error && (
@@ -233,7 +377,23 @@ export function OvertimePage() {
         </Alert>
       )}
 
-      <SectionCard title="Overtime requests" subtitle={`${rows.length} of ${(data ?? []).length} requests shown`}>
+      <SectionCard
+        title="Overtime requests"
+        subtitle={`${range.label} · ${rows.length} of ${(data ?? []).length} requests shown`}
+        numberingToggle
+      >
+        <div className="mb-4">
+          <FilterBar>
+            <DateRangeFilter
+              range={range}
+              onRangeChange={setRange}
+              months={months}
+              search={query}
+              onSearchChange={setQuery}
+              searchPlaceholder="Search employee or department"
+            />
+          </FilterBar>
+        </div>
         <Tabs
           className="mb-4"
           active={tab}
@@ -243,17 +403,30 @@ export function OvertimePage() {
             { key: 'Approved', label: 'Approved', count: counts.approved },
             { key: 'Declined', label: 'Declined', count: counts.declined },
             { key: 'All', label: 'All', count: (data ?? []).length },
+            { key: 'History', label: 'History', count: inWindow.length },
           ]}
         />
-        <DataTable<OvertimeRow>
-          columns={columns}
-          rows={rows}
-          rowKey={(row) => row.id}
-          loading={loading}
-          emptyTitle="No overtime requests"
-          emptyDescription="Employee overtime requests appear here for approval."
-          emptyIcon={<AlarmClockCheck size={22} />}
-        />
+        {tab === 'History' ? (
+          <DataTable<OvertimeRow>
+            columns={historyColumns}
+            rows={rows}
+            rowKey={(row) => row.id}
+            loading={loading}
+            emptyTitle="No overtime in this period"
+            emptyDescription="The history shows every request — the shift, the window and the decision."
+            emptyIcon={<Clock size={22} />}
+          />
+        ) : (
+          <DataTable<OvertimeRow>
+            columns={columns}
+            rows={rows}
+            rowKey={(row) => row.id}
+            loading={loading}
+            emptyTitle="No overtime requests"
+            emptyDescription="Employee overtime requests appear here for approval."
+            emptyIcon={<AlarmClockCheck size={22} />}
+          />
+        )}
       </SectionCard>
 
       <Modal
@@ -297,11 +470,6 @@ export function OvertimePage() {
                 label="Actual overtime"
                 value={reviewing.actualMinutes != null ? formatMinutes(reviewing.actualMinutes) : 'Not recorded yet'}
               />
-              <MetaRow
-                label="Approved overtime amount"
-                value={formatMoney(Math.round((reviewing.approvedMinutes / 60) * otRatePerHour))}
-              />
-              <MetaRow label="Overtime rate" value={`${formatMoney(otRatePerHour)} per hour`} />
             </div>
 
             <div className="rounded-xl border border-line px-4 py-3">

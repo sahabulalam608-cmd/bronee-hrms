@@ -81,7 +81,7 @@ export function SheetsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Google Sheets Integration"
-        subtitle="Connection status, manual synchronisation and error history for the BRONEE spreadsheets."
+        subtitle="Connection status, manual synchronisation and error history for the BRONNE spreadsheets."
         actions={
           <>
             <button
@@ -179,6 +179,7 @@ export function SheetsPage() {
         title="Employee Signups sheet"
         subtitle="Every registration written to the Employee Signups tab — serial and mobile number both start with 0"
         padded={false}
+        numberingToggle
       >
         {!signupRows || signupRows.length === 0 ? (
           <p className="px-5 py-8 text-center text-[13px] text-ink-faint">
@@ -267,7 +268,8 @@ export function SheetsPage() {
           title="Sync history"
           subtitle="Manual synchronisation runs recorded in this session"
           padded={false}
-        >
+        numberingToggle
+      >
           {history.length === 0 ? (
             <p className="px-5 py-8 text-center text-[13px] text-ink-faint">
               No manual sync has been run yet. Use pull or push to start a synchronisation.
@@ -298,7 +300,8 @@ export function SheetsPage() {
           title="Sync error log"
           subtitle="Failed or partial synchronisation runs"
           padded={false}
-        >
+        numberingToggle
+      >
           {(data?.errors.length ?? 0) === 0 ? (
             <p className="px-5 py-8 text-center text-[13px] text-ink-faint">
               No synchronisation errors recorded.
@@ -328,7 +331,9 @@ export function SheetsPage() {
         </SectionCard>
       </div>
 
-      <SectionCard title="Data flow" subtitle="How the sheets integration behaves">
+      <SectionCard title="Data flow" subtitle="How the sheets integration behaves"
+        numberingToggle
+      >
         <ul className="serial-list space-y-2.5">
           {[
             'D1 is the primary database — the sheets are never treated as the source of truth.',

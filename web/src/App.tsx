@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from '@/features/auth/AuthProvider';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { SignupPage } from '@/features/auth/SignupPage';
 import { ForgotPasswordPage } from '@/features/auth/ForgotPasswordPage';
+import { SetPasswordPage } from '@/features/auth/SetPasswordPage';
 import { ToastProvider } from '@/components/ui/overlay';
 import { PageLoader } from '@/components/ui/loaders';
 
@@ -78,6 +79,7 @@ export default function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/signup" element={<SignupPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<SetPasswordPage />} />
 
             <Route
               path="/employee/*"

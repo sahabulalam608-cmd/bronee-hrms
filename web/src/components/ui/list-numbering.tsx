@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { ListOrdered } from 'lucide-react';
 import { cn } from '@/lib/cn';
 
-const STORAGE_KEY = 'bronee.hrms.list-numbering.v1';
+const STORAGE_KEY = 'bronne.hrms.list-numbering.v1';
 
 interface NumberingState {
   enabled: boolean;
@@ -60,40 +60,25 @@ export function useNumbering(): NumberingState {
 
 /**
  * The switch that turns serial numbering on and off for the whole site.
- *
- * It is an icon-only button and it always sits directly above the list it
- * belongs to — never in the page header.
+ * It sits directly above the list it controls and carries the icon only.
  */
 export function NumberingToggle({ className }: { className?: string }) {
   const { enabled, toggle } = useNumbering();
-  const label = enabled ? 'Hide the serial numbers' : 'Show the serial numbers';
   return (
     <button
       type="button"
       role="switch"
       aria-checked={enabled}
       onClick={toggle}
-      aria-label={label}
-      title={label}
+      title={enabled ? 'Hide the serial numbers' : 'Show the serial numbers'}
+      aria-label={enabled ? 'Hide the serial numbers' : 'Show the serial numbers'}
       className={cn(
-        'btn-icon h-8 w-8 border border-line-strong',
+        'btn-icon',
         enabled && 'border-brand-300 bg-brand-50 text-brand-700 hover:bg-brand-100',
         className,
       )}
     >
       <ListOrdered size={16} />
     </button>
-  );
-}
-
-/**
- * A thin bar that holds the serial-numbering switch directly above a list
- * that is not rendered with the data table.
- */
-export function NumberingBar({ className }: { className?: string }) {
-  return (
-    <div className={cn('flex items-center justify-end', className)}>
-      <NumberingToggle />
-    </div>
   );
 }

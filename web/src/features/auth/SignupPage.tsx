@@ -1,10 +1,9 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, ArrowRight, CheckCircle2, Mail, ShieldCheck } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Lock, Mail } from 'lucide-react';
 import { AuthHeading, AuthLayout } from './AuthLayout';
-import { Alert, Input, PasswordInput, Select } from '@/components/ui/forms';
-import { useToast } from '@/components/ui/overlay';
+import { Alert, Input, Select } from '@/components/ui/forms';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { DEPARTMENTS, SIGNUP_DEPARTMENT_ORDER } from '@shared/constants';
@@ -12,19 +11,18 @@ import { formatBdMobileInput, isValidBdMobile } from '@shared/mobile';
 import { stripNonLatin } from '@shared/text';
 import type { SignupForm } from '@shared/types';
 
-type Step = 'details' | 'otp' | 'password' | 'done';
+type Step = 'details' | 'password' | 'done';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Registration steps, numbered from 01. */
 const STEPS = [
   { key: 'details', label: 'Your details' },
-  { key: 'otp', label: 'Verify email' },
   { key: 'password', label: 'Password' },
   { key: 'done', label: 'Done' },
 ] as const;
 
-const STEP_INDEX: Record<Step, number> = { details: 0, otp: 1, password: 2, done: 3 };
+const STEP_INDEX: Record<Step, number> = { details: 0, password: 1, done: 2 };
 
 /**
  * Registration progress, numbered from 01.
@@ -120,11 +118,8 @@ export function SignupPage() {
     password: '',
   });
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [code, setCode] = useState('');
-  const [devCode, setDevCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const toast = useToast();
   const navigate = useNavigate();
 
   const subDepartments = useMemo(
@@ -151,41 +146,15 @@ export function SignupPage() {
     return null;
   }
 
-  async function sendOtp() {
+  /** Moves from the details to the password step once the form checks out. */
+  function continueToPassword() {
     const validation = validateDetails();
     if (validation) {
       setError(validation);
       return;
     }
-    setBusy(true);
     setError(null);
-    try {
-      const challenge = await api.requestSignupOtp(form);
-      setDevCode(challenge.devCode ?? null);
-      setStep('otp');
-      toast.success('Verification code sent', `We sent a 6-digit code to ${form.email}.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not send the verification code.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function verifyOtp() {
-    if (code.trim().length !== 6) {
-      setError('Enter the 6-digit code.');
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await api.verifySignupOtp(form.email.trim().toLowerCase(), code.trim());
-      setStep('password');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'That code could not be verified.');
-    } finally {
-      setBusy(false);
-    }
+    setStep('password');
   }
 
   async function submitRegistration() {
@@ -214,7 +183,7 @@ export function SignupPage() {
     return (
       <AuthLayout
         headline="We Connect. We Deliver. Every Single Day."
-        subtext="Complete your registration to begin your journey with BRONEE and access your personalized employee workspace once approved."
+        subtext="Complete your registration to begin your journey with BRONNE and access your personalized employee workspace once approved."
         highlights={['Connect', 'Collaborate', 'Deliver']}
       >
         <SignupSteps current="done" />
@@ -264,64 +233,12 @@ export function SignupPage() {
     );
   }
 
-  /* --------------------------------- otp --------------------------------- */
-  if (step === 'otp') {
-    return (
-      <AuthLayout
-        headline="We Connect. We Deliver. Every Single Day."
-        subtext="Complete your registration to begin your journey with BRONEE and access your personalized employee workspace once approved."
-        highlights={['Connect', 'Collaborate', 'Deliver']}
-      >
-        <SignupSteps current="otp" />
-        <StepBody step="otp">
-        <AuthHeading title="Verify your email" subtitle={`We sent a 6-digit code to ${form.email}.`} />
-        {error && <Alert tone="bad">{error}</Alert>}
-        {devCode && (
-          <Alert tone="info" title="Demo mode">
-            No mailbox is attached to the demo. Use code{' '}
-            <span className="font-mono font-semibold">{devCode}</span> to continue.
-          </Alert>
-        )}
-        <form
-          className="mt-4 space-y-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void verifyOtp();
-          }}
-        >
-          <Input
-            label="Verification Code"
-            inputMode="numeric"
-            maxLength={6}
-            placeholder="000000"
-            leading={<ShieldCheck size={16} />}
-            className="text-center font-mono text-[18px] tracking-[0.4em]"
-            value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-          />
-          <button type="submit" className="btn-primary w-full py-3" disabled={busy}>
-            {busy ? 'Verifying…' : 'Verify code'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setStep('details')}
-            className="btn-ghost w-full text-[13px]"
-          >
-            <ArrowLeft size={15} />
-            Back to details
-          </button>
-        </form>
-      </StepBody>
-      </AuthLayout>
-    );
-  }
-
   /* --------------------------------- password --------------------------------- */
   if (step === 'password') {
     return (
       <AuthLayout
         headline="We Connect. We Deliver. Every Single Day."
-        subtext="Complete your registration to begin your journey with BRONEE and access your personalized employee workspace once approved."
+        subtext="Complete your registration to begin your journey with BRONNE and access your personalized employee workspace once approved."
         highlights={['Connect', 'Collaborate', 'Deliver']}
       >
         <SignupSteps current="password" />
@@ -335,16 +252,20 @@ export function SignupPage() {
             void submitRegistration();
           }}
         >
-          <PasswordInput
+          <Input
             label="Password"
+            type="password"
             autoComplete="new-password"
+            leading={<Lock size={16} />}
             value={form.password}
             onChange={(e) => set('password', e.target.value)}
             hint="At least 8 characters."
           />
-          <PasswordInput
+          <Input
             label="Confirm Password"
+            type="password"
             autoComplete="new-password"
+            leading={<Lock size={16} />}
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
           />
@@ -361,7 +282,7 @@ export function SignupPage() {
   return (
     <AuthLayout
       headline="We Connect. We Deliver. Every Single Day."
-      subtext="Complete your registration to begin your journey with BRONEE and access your personalized employee workspace once approved."
+      subtext="Complete your registration to begin your journey with BRONNE and access your personalized employee workspace once approved."
       highlights={['Connect', 'Collaborate', 'Deliver']}
     >
       <SignupSteps current="details" />
@@ -377,12 +298,11 @@ export function SignupPage() {
         </Alert>
       )}
 
-      <form className="space-y-4" onSubmit={(e: FormEvent) => { e.preventDefault(); void sendOtp(); }}>
+      <form className="space-y-4" onSubmit={(e: FormEvent) => { e.preventDefault(); continueToPassword(); }}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Input
             label="Full Name"
             name="fullName"
-            placeholder="e.g. Md Ismail Hossain"
             value={form.fullName}
             onChange={(e) => set('fullName', stripNonLatin(e.target.value))}
             required
@@ -400,7 +320,6 @@ export function SignupPage() {
           <Input
             label="Employee ID"
             name="employeeId"
-            placeholder="e.g. BRN-017"
             value={form.employeeId}
             onChange={(e) => set('employeeId', stripNonLatin(e.target.value.toUpperCase()))}
             required
@@ -408,7 +327,6 @@ export function SignupPage() {
           <Input
             label="Designation"
             name="designation"
-            placeholder="e.g. Customer Relationship Officer"
             value={form.designation}
             onChange={(e) => set('designation', stripNonLatin(e.target.value))}
             required
@@ -416,14 +334,12 @@ export function SignupPage() {
         </div>
 
         <Input
-          label="Official Email"
+          label="Email"
           name="email"
           type="email"
-          placeholder="you@gmail.com"
           leading={<Mail size={16} />}
           value={form.email}
           onChange={(e) => set('email', e.target.value)}
-          hint="A 6-digit verification code will be sent here."
           required
         />
 
@@ -485,7 +401,7 @@ export function SignupPage() {
         </div>
 
         <button type="submit" className="btn-primary w-full py-3" disabled={busy}>
-          {busy ? 'Sending code…' : (
+          {busy ? 'Checking…' : (
             <>
               Continue
               <ArrowRight size={16} />

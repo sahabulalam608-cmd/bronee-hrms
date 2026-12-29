@@ -2,7 +2,7 @@ import { type ReactNode, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowUpDown, ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
 import { cn } from '@/lib/cn';
-import { NumberingBar, useNumbering } from './list-numbering';
+import { useNumbering } from './list-numbering';
 import { EmptyState, Skeleton } from './primitives';
 
 /* ------------------------------------------------------------------ *
@@ -84,100 +84,90 @@ export function DataTable<T extends Record<string, unknown>>({
 
   if (loading) {
     return (
-      <div className="space-y-2">
-        <NumberingBar />
-        <div className={cn('table-shell divide-y divide-line', className)}>
-          {Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className="flex items-center gap-4 px-4 py-3.5">
-              {visibleColumns.map((col) => (
-                <Skeleton key={col.key} className={cn('h-3.5', col.width ?? 'w-24')} />
-              ))}
-            </div>
-          ))}
-        </div>
+      <div className={cn('table-shell divide-y divide-line', className)}>
+        {Array.from({ length: 5 }).map((_, i) => (
+          <div key={i} className="flex items-center gap-4 px-4 py-3.5">
+            {visibleColumns.map((col) => (
+              <Skeleton key={col.key} className={cn('h-3.5', col.width ?? 'w-24')} />
+            ))}
+          </div>
+        ))}
       </div>
     );
   }
 
   if (!rows.length) {
     return (
-      <div className="space-y-2">
-        <NumberingBar />
-        <div className={cn('table-shell', className)}>
-          <EmptyState icon={emptyIcon} title={emptyTitle} description={emptyDescription} />
-        </div>
+      <div className={cn('table-shell', className)}>
+        <EmptyState icon={emptyIcon} title={emptyTitle} description={emptyDescription} />
       </div>
     );
   }
 
   return (
-    <div className="space-y-2">
-      <NumberingBar />
-      <div className={cn('table-shell overflow-x-auto', className)}>
-        <table className="w-full min-w-max border-collapse">
-          <thead>
-            <tr className="table-head">
+    <div className={cn('table-shell overflow-x-auto', className)}>
+      <table className="w-full min-w-max border-collapse">
+        <thead>
+          <tr className="table-head">
+            {visibleColumns.map((col) => (
+              <th
+                key={col.key}
+                style={col.width ? { width: col.width } : undefined}
+                className={cn(
+                  'px-4 py-3 text-left font-semibold',
+                  col.align === 'right' && 'text-right',
+                  col.align === 'center' && 'text-center',
+                  col.headerClassName,
+                )}
+              >
+                {col.sortable ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSort((prev) =>
+                        prev?.key === col.key
+                          ? prev.dir === 'asc'
+                            ? { key: col.key, dir: 'desc' }
+                            : null
+                          : { key: col.key, dir: 'asc' },
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 transition-colors hover:text-ink"
+                  >
+                    {col.header}
+                    <ArrowUpDown size={12} className={cn(sort?.key === col.key ? 'text-brand-600' : 'opacity-40')} />
+                  </button>
+                ) : (
+                  col.header
+                )}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className={bodyClassName}>
+          {sorted.map((row, index) => (
+            <tr
+              key={rowKey(row, index)}
+              onClick={onRowClick ? () => onRowClick(row) : undefined}
+              className={cn('table-row', onRowClick && 'cursor-pointer')}
+            >
               {visibleColumns.map((col) => (
-                <th
+                <td
                   key={col.key}
-                  style={col.width ? { width: col.width } : undefined}
                   className={cn(
-                    'px-4 py-3 text-left font-semibold',
+                    'table-cell',
                     col.align === 'right' && 'text-right',
                     col.align === 'center' && 'text-center',
-                    col.headerClassName,
+                    col.className,
                   )}
                 >
-                  {col.sortable ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSort((prev) =>
-                          prev?.key === col.key
-                            ? { key: col.key, dir: 'desc' }
-                            : { key: col.key, dir: 'asc' },
-                        )
-                      }
-                      className="inline-flex items-center gap-1.5 transition-colors hover:text-ink"
-                    >
-                      {col.header}
-                      <ArrowUpDown
-                        size={12}
-                        className={cn(sort?.key === col.key ? 'text-brand-600' : 'opacity-40')}
-                      />
-                    </button>
-                  ) : (
-                    col.header
-                  )}
-                </th>
+                  {col.render ? col.render(row, index) : (row[col.key] as ReactNode)}
+                </td>
               ))}
             </tr>
-          </thead>
-          <tbody className={bodyClassName}>
-            {sorted.map((row, index) => (
-              <tr
-                key={rowKey(row, index)}
-                onClick={onRowClick ? () => onRowClick(row) : undefined}
-                className={cn('table-row', onRowClick && 'cursor-pointer')}
-              >
-                {visibleColumns.map((col) => (
-                  <td
-                    key={col.key}
-                    className={cn(
-                      'table-cell',
-                      col.align === 'right' && 'text-right',
-                      col.align === 'center' && 'text-center',
-                      col.className,
-                    )}
-                  >
-                    {col.render ? col.render(row, index) : (row[col.key] as ReactNode)}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

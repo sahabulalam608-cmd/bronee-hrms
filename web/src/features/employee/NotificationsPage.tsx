@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { BellRing, CheckCheck } from 'lucide-react';
-import { NumberingBar } from '@/components/ui/list-numbering';
 import { api } from '@/lib/api';
 import { useAsync } from '@/lib/hooks';
 import { formatDateTime } from '@/lib/time';
@@ -67,7 +66,9 @@ export function NotificationsPage() {
         onChange={setTab}
       />
 
-      <SectionCard padded={false}>
+      <SectionCard padded={false}
+        numberingToggle
+      >
         {loading ? (
           <div className="space-y-2 p-5">
             {Array.from({ length: 5 }).map((_, i) => (
@@ -81,56 +82,53 @@ export function NotificationsPage() {
             description="You have no notifications in this view."
           />
         ) : (
-                    <div>
-            <NumberingBar className="mb-2" />
-            <ul className="serial-list divide-y divide-line">
+          <ul className="serial-list divide-y divide-line">
             {filtered.map((notification: Notification) => (
-            <li
-            key={notification.id}
-            className={cn(
-            'flex gap-3 px-5 py-4 transition-colors',
-            !notification.read && 'bg-brand-50/40',
-            )}
-            >
-            <span
-            className={cn(
-            'mt-1.5 h-2 w-2 shrink-0 rounded-full',
-            notification.read ? 'bg-transparent' : 'bg-brand-600',
-            )}
-            />
-            <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-            <p
-            className={cn(
-            'text-[13.5px]',
-            notification.read ? 'font-medium text-ink-soft' : 'font-semibold text-ink',
-            )}
-            >
-            {notification.title}
-            </p>
-            <Badge tone={notification.category === 'roster' ? 'brand' : 'neutral'}>
-            {notification.type}
-            </Badge>
-            {notification.emailStatus === 'Sent' && <Badge tone="ok">Email sent</Badge>}
-            </div>
-            <p className="mt-1 text-[12.5px] leading-relaxed text-ink-muted">{notification.message}</p>
-            <p className="mt-1.5 text-[11.5px] text-ink-faint">
-            {formatDateTime(notification.createdAt)}
-            </p>
-            </div>
-            {!notification.read && (
-            <button
-            type="button"
-            onClick={() => markRead(notification.id)}
-            className="btn-ghost btn-sm h-fit shrink-0"
-            >
-            Mark read
-            </button>
-            )}
-            </li>
+              <li
+                key={notification.id}
+                className={cn(
+                  'flex gap-3 px-5 py-4 transition-colors',
+                  !notification.read && 'bg-brand-50/40',
+                )}
+              >
+                <span
+                  className={cn(
+                    'mt-1.5 h-2 w-2 shrink-0 rounded-full',
+                    notification.read ? 'bg-transparent' : 'bg-brand-600',
+                  )}
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p
+                      className={cn(
+                        'text-[13.5px]',
+                        notification.read ? 'font-medium text-ink-soft' : 'font-semibold text-ink',
+                      )}
+                    >
+                      {notification.title}
+                    </p>
+                    <Badge tone={notification.category === 'roster' ? 'brand' : 'neutral'}>
+                      {notification.type}
+                    </Badge>
+                    {notification.emailStatus === 'Sent' && <Badge tone="ok">Email sent</Badge>}
+                  </div>
+                  <p className="mt-1 text-[12.5px] leading-relaxed text-ink-muted">{notification.message}</p>
+                  <p className="mt-1.5 text-[11.5px] text-ink-faint">
+                    {formatDateTime(notification.createdAt)}
+                  </p>
+                </div>
+                {!notification.read && (
+                  <button
+                    type="button"
+                    onClick={() => markRead(notification.id)}
+                    className="btn-ghost btn-sm h-fit shrink-0"
+                  >
+                    Mark read
+                  </button>
+                )}
+              </li>
             ))}
-            </ul>
-          </div>
+          </ul>
         )}
       </SectionCard>
     </div>

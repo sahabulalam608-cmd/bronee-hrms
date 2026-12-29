@@ -1,9 +1,9 @@
 /**
- * BRONEE HRMS — demo dataset.
+ * BRONNE HRMS — demo dataset.
  *
- * Seeded from BRONEE Limited's real people and the live Google Sheets
+ * Seeded from BRONNE Limited's real people and the live Google Sheets
  * (Task Management `Management System` tab + Main HRMS `LeaveApplications`
- * tab) so the product is populated with genuine BRONEE data rather than
+ * tab) so the product is populated with genuine BRONNE data rather than
  * placeholder rows.
  *
  * Everything is generated deterministically — the same dataset appears on
@@ -20,6 +20,7 @@ import {
   type ShiftCode,
 } from '@shared/constants';
 import { bdDateKey, bdInstant, scheduleFor } from '@shared/attendance';
+import { daysBetweenKeys } from '@shared/dates';
 import type {
   Announcement,
   AttendanceRecord,
@@ -98,7 +99,7 @@ interface SeedEmployee {
   allowances: number;
 }
 
-/** The real BRONEE Limited team, recovered from the live Sheets. */
+/** The real BRONNE Limited team, recovered from the live Sheets. */
 const SEED_EMPLOYEES: SeedEmployee[] = [
   {
     id: 'emp-hr-admin',
@@ -121,7 +122,7 @@ const SEED_EMPLOYEES: SeedEmployee[] = [
     id: 'emp-farhana',
     code: 'BRN-002',
     name: 'Farhana Akter',
-    email: 'farhana.bronee@gmail.com',
+    email: 'farhana.bronne@gmail.com',
     mobile: '+8801711000002',
     designation: 'HR Manager',
     department: 'HR',
@@ -138,7 +139,7 @@ const SEED_EMPLOYEES: SeedEmployee[] = [
     id: 'emp-nusrat',
     code: 'BRN-003',
     name: 'Nusrat Jahan',
-    email: 'nusrat.bronee@gmail.com',
+    email: 'nusrat.bronne@gmail.com',
     mobile: '+8801711000003',
     designation: 'HR Executive',
     department: 'HR',
@@ -257,7 +258,7 @@ const SEED_EMPLOYEES: SeedEmployee[] = [
     id: 'emp-mohiuddin',
     code: 'BRN-010',
     name: 'Mohiuddin Ahmed',
-    email: 'mohiuddin.bronee@gmail.com',
+    email: 'mohiuddin.bronne@gmail.com',
     mobile: '+8801711000010',
     designation: 'Digital Marketing Manager',
     department: 'Digital Marketing',
@@ -274,7 +275,7 @@ const SEED_EMPLOYEES: SeedEmployee[] = [
     id: 'emp-abir',
     code: 'BRN-011',
     name: 'Abir Rahman',
-    email: 'abir.bronee@gmail.com',
+    email: 'abir.bronne@gmail.com',
     mobile: '+8801711000011',
     designation: 'Chief Executive Officer',
     department: 'CEO',
@@ -291,7 +292,7 @@ const SEED_EMPLOYEES: SeedEmployee[] = [
     id: 'emp-shohid',
     code: 'BRN-012',
     name: 'Shohid Hossain',
-    email: 'shohid.bronee@gmail.com',
+    email: 'shohid.bronne@gmail.com',
     mobile: '+8801711000012',
     designation: 'Supply Chain Team Leader',
     department: 'Supply Chain',
@@ -308,7 +309,7 @@ const SEED_EMPLOYEES: SeedEmployee[] = [
     id: 'emp-abduljalil',
     code: 'BRN-013',
     name: 'Abdul Jalil',
-    email: 'abduljalil.bronee@gmail.com',
+    email: 'abduljalil.bronne@gmail.com',
     mobile: '+8801711000013',
     designation: 'Accounts Officer',
     department: 'Accounts',
@@ -342,7 +343,7 @@ const SEED_EMPLOYEES: SeedEmployee[] = [
     id: 'emp-tania',
     code: 'BRN-015',
     name: 'Tania Akter',
-    email: 'tania.bronee@gmail.com',
+    email: 'tania.bronne@gmail.com',
     mobile: '+8801711000015',
     designation: 'Accounts Executive',
     department: 'Accounts',
@@ -359,7 +360,7 @@ const SEED_EMPLOYEES: SeedEmployee[] = [
     id: 'emp-rafiq',
     code: 'BRN-016',
     name: 'Rafiq Islam',
-    email: 'rafiq.bronee@gmail.com',
+    email: 'rafiq.bronne@gmail.com',
     mobile: '+8801711000016',
     designation: 'Digital Marketing Executive',
     department: 'Digital Marketing',
@@ -397,7 +398,7 @@ function monthKey(dateKey: string): string {
   return dateKey.slice(0, 7);
 }
 
-/** Fridays and Saturdays are the standard BRONEE weekly off days. */
+/** Fridays and Saturdays are the standard BRONNE weekly off days. */
 function isWeeklyOff(dateKey: string): boolean {
   const [y, m, d] = dateKey.split('-').map(Number);
   const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
@@ -517,12 +518,25 @@ export function buildSeedDb(today = bdDateKey(new Date())): DbShape {
       createdAt: bdInstant(shiftDays(weekStart, -1), 15 * 60),
       notificationSent: true,
     },
+    {
+      id: 'roster-prev',
+      version: 3,
+      startDate: shiftDays(weekStart, -7),
+      endDate: shiftDays(weekStart, -1),
+      status: 'Published',
+      publishAt: null,
+      publishedAt: bdInstant(shiftDays(weekStart, -10), 18 * 60),
+      publishedBy: 'Farhana Akter',
+      createdAt: bdInstant(shiftDays(weekStart, -11), 11 * 60),
+      notificationSent: true,
+    },
   ];
 
   const rosterEntries: RosterEntry[] = [];
   for (const version of rosterVersions) {
-    const days = between(0, 6);
-    for (let d = 0; d <= days; d += 1) {
+    // Every day of the version gets an entry — a weekly off day carries OFF.
+    const days = daysBetweenKeys(version.startDate, version.endDate);
+    for (let d = 0; d < days; d += 1) {
       const date = shiftDays(version.startDate, d);
       for (const emp of employees) {
         const off = isWeeklyOff(date);
@@ -630,6 +644,7 @@ export function buildSeedDb(today = bdDateKey(new Date())): DbShape {
         workDate: date,
         scheduledStart: schedule.start,
         punchIn,
+        punchedIn: true,
         actualWorkingStart: workingStart,
         verificationCompletedAt: verificationFailed ? null : bdInstant(date, schedule.startMinutes, false),
         verificationMethod,
@@ -818,7 +833,7 @@ export function buildSeedDb(today = bdDateKey(new Date())): DbShape {
       employeeName: 'Tania Akter',
       employeeCode: 'BRN-015',
       designation: 'Accounts Executive',
-      email: 'tania.bronee@gmail.com',
+      email: 'tania.bronne@gmail.com',
       departmentName: 'Accounts',
       reportingManager: 'Abdul Jalil',
       leaveType: 'Casual Leave',
@@ -834,6 +849,32 @@ export function buildSeedDb(today = bdDateKey(new Date())): DbShape {
       emailStatus: 'Not Sent',
       approvedAt: null,
       decidedBy: null,
+      isRosterChangeRequest: false,
+    },
+    {
+      /* an unpaid leave the demo employee already took — the dashboard shows it */
+      id: 'lv-8',
+      applicationId: 'LA-2026-0008',
+      employeeId: 'emp-ismail',
+      employeeName: 'MD Ismail Hossain',
+      employeeCode: 'BRN-004',
+      designation: 'Retention Team Leader & CSO',
+      email: 'ismailhossainm712@gmail.com',
+      departmentName: 'Sales Team',
+      reportingManager: 'Mayin Bhuiyan',
+      leaveType: 'Unpaid Leave',
+      fromDate: shiftDays(today, -2),
+      toDate: shiftDays(today, -2),
+      totalDays: 1,
+      reason: 'Family function out of station.',
+      attachmentUrl: null,
+      attachmentName: null,
+      submittedAt: bdInstant(shiftDays(today, -4), 12 * 60 + 10),
+      status: 'Approved',
+      reviewReason: null,
+      emailStatus: 'Sent',
+      approvedAt: bdInstant(shiftDays(today, -3), 10 * 60 + 5),
+      decidedBy: 'Farhana Akter',
       isRosterChangeRequest: false,
     },
   ];
@@ -916,7 +957,7 @@ export function buildSeedDb(today = bdDateKey(new Date())): DbShape {
       actualMinutes: null,
       status: 'Declined',
       reason: 'Extra posting support.',
-      note: 'Covered by the roster of the same week.',
+      note: 'Covered by the split-shift roster.',
       createdAt: bdInstant(shiftDays(today, -6), 16 * 60),
       decidedAt: bdInstant(shiftDays(today, -6), 17 * 60),
       decidedBy: 'Farhana Akter',
@@ -952,7 +993,7 @@ export function buildSeedDb(today = bdDateKey(new Date())): DbShape {
             {
               id: `sub-${index + 1}`,
               submittedAt: bdInstant(shiftDays(due, -1), 16 * 60),
-              submissionLink: `https://drive.google.com/file/d/bronee-${index + 1}/view`,
+              submissionLink: `https://drive.google.com/file/d/bronne-${index + 1}/view`,
               fileName: `${row.name.replace(/\s+/g, '-').toLowerCase()}.pdf`,
               note: 'Completed and submitted for review.',
               reviewerFeedback: index % 3 === 0 ? 'Verified — good work.' : null,
@@ -1112,8 +1153,8 @@ export function buildSeedDb(today = bdDateKey(new Date())): DbShape {
     },
     {
       id: 'ann-3',
-      title: 'Late evening handover note',
-      body: 'Late evening staff: the work-from-home shift starts automatically at 6:00 PM and ends at 1:00 AM. No office verification is required.',
+      title: 'Split shift handover note',
+      body: 'Split shift staff: the home segment starts automatically at 6:00 PM. No second office verification is required.',
       type: 'Important Office Notice',
       audience: 'department',
       audienceLabel: 'Sales Team',
@@ -1268,8 +1309,8 @@ export function buildSeedDb(today = bdDateKey(new Date())): DbShape {
       employeeName: 'Sabbir Ahamed',
       type: 'Shift Change' as const,
       currentDate: shiftDays(today, 1),
-      currentShift: 'MORNING' as ShiftCode,
-      currentShiftName: 'Morning Shift (Office)',
+      currentShift: 'EVENING_E1' as ShiftCode,
+      currentShiftName: 'Evening Shift (Office)',
       requestedDate: shiftDays(today, 1),
       requestedShift: 'LATE_EVENING' as ShiftCode,
       requestedShiftName: 'Late Evening Shift (Work From Home)',
@@ -1360,13 +1401,13 @@ export function buildSeedDb(today = bdDateKey(new Date())): DbShape {
   ];
 
   const settings: CompanySettings = {
-    companyName: 'BRONEE Limited',
+    companyName: 'BRONNE Limited',
     timezone: 'Asia/Dhaka',
     officePublicIps: ['203.0.113.24', '198.51.100.7'],
     officeLat: 23.8103,
     officeLng: 90.4125,
     geofenceRadiusM: 50,
-    otRatePerHour: 70,
+    otRatePerHour: 200,
     payrollApprovedBy: 'Sabrina Rahman',
     lateGraceMinutes: 1,
   };

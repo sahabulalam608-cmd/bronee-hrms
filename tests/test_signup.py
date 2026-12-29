@@ -1,9 +1,9 @@
-"""BRONEE HRMS — auth page copy and the signup → Google Sheets path.
+"""BRONNE HRMS — auth page copy and the signup → Google Sheets path.
 
 Covers the six presentation and data requirements for the sign-in and
 registration pages:
 
-  1. the BRONEE logo appears exactly once per viewport
+  1. the BRONNE logo appears exactly once per viewport
   2. the sign-in subtext reads "Use your registered email address and password."
   3. the sign-in email field is labelled "Email", not "Official Email"
   4. the sign-in headline and subtext are the new ones, and the old headline is gone
@@ -21,15 +21,15 @@ from playwright.sync_api import sync_playwright
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _browser import find_chromium  # noqa: E402
 
-BASE = os.environ.get("BRONEE_BASE_URL", "http://127.0.0.1:4190")
+BASE = os.environ.get("BRONNE_BASE_URL", "http://127.0.0.1:4190")
 OUT = str(Path(__file__).resolve().parent / "screenshots")
 CHROME = find_chromium()
 
 LOGIN_HEADLINE = "Empowering our team to connect, collaborate, and deliver excellence."
-LOGIN_SUBTEXT = "Welcome back to BRONEE Limited Workspace."
+LOGIN_SUBTEXT = "Welcome back to BRONNE Limited Workspace."
 SIGNUP_HEADLINE = "We Connect. We Deliver. Every Single Day."
 SIGNUP_SUBTEXT = (
-    "Complete your registration to begin your journey with BRONEE and access your "
+    "Complete your registration to begin your journey with BRONNE and access your "
     "personalized employee workspace once approved."
 )
 
@@ -67,10 +67,11 @@ def run() -> int:
         page.goto(f"{BASE}/login", wait_until="networkidle")
         page.wait_for_timeout(900)
 
-        # (1) exactly one logo on desktop
-        desktop_logos = count_visible(page, 'img[alt="BRONEE"]')
+        # (1) exactly one logo on desktop — the sign-in card carries the
+        # rotating-ring hero, the registration card still carries the lockup.
+        desktop_logos = count_visible(page, 'img[alt="BRONNE"]')
         record(
-            "desktop: exactly one BRONEE logo is visible",
+            "desktop: exactly one BRONNE logo is visible",
             desktop_logos == 1,
             f"found {desktop_logos} visible logos",
         )
@@ -80,8 +81,8 @@ def run() -> int:
             page.locator("text=Use your registered email address and password.").count() > 0,
         )
         record(
-            "login: the old 'official BRONEE email' wording is gone",
-            page.locator("text=Use your official BRONEE email address and password.").count() == 0,
+            "login: the old 'official BRONNE email' wording is gone",
+            page.locator("text=Use your official BRONNE email address and password.").count() == 0,
         )
         # (3) field label — the label is a span whose text carries a required marker
         labels = [
@@ -107,9 +108,9 @@ def run() -> int:
         mobile.on("pageerror", lambda e: errors.append(str(e)))
         mobile.goto(f"{BASE}/login", wait_until="networkidle")
         mobile.wait_for_timeout(900)
-        mobile_logos = count_visible(mobile, 'img[alt="BRONEE"]')
+        mobile_logos = count_visible(mobile, 'img[alt="BRONNE"]')
         record(
-            "mobile: exactly one BRONEE logo is visible",
+            "mobile: exactly one BRONNE logo is visible",
             mobile_logos == 1,
             f"found {mobile_logos} visible logos",
         )
@@ -139,7 +140,7 @@ def run() -> int:
         # ---------------- a real registration ----------------
         # The mobile number is only taken when it begins with 01 and is eleven
         # digits long; the international form is refused outright.
-        page.locator('input[placeholder="e.g. Md Ismail Hossain"]').fill("Tanvir Hossain")
+        page.locator('input[name="fullName"]').fill("Tanvir Hossain")
         mobile_input = page.locator('input[placeholder="01XXXXXXXXX"]')
         mobile_input.fill("+8801711223344")
         page.wait_for_timeout(300)
@@ -155,27 +156,26 @@ def run() -> int:
             mobile_input.input_value() == "01711223344",
             f"field shows {mobile_input.input_value()!r}",
         )
-        page.locator('input[placeholder="e.g. BRN-017"]').fill("BRN-101")
-        page.locator('input[placeholder="e.g. Customer Relationship Officer"]').fill("Support Executive")
-        page.locator('input[type="email"]').fill("tanvir.test@bronee.com")
+        page.locator('input[name="employeeId"]').fill("BRN-101")
+        page.locator('input[name="designation"]').fill("Support Executive")
+        page.locator('input[type="email"]').fill("tanvir.test@bronne.com")
         page.locator("select").first.select_option(label="Digital Marketing")
         page.locator('input[type="date"]').fill("2026-11-16")
         page.click('button:has-text("Continue")')
         page.wait_for_timeout(1600)
 
-        code_input = page.locator('input[inputmode="numeric"]')
-        if code_input.count():
-            code_input.fill(page.locator(".font-mono.font-semibold").first.inner_text().strip())
-            page.click('button:has-text("Verify code")')
-            page.wait_for_timeout(1600)
         record(
-            "signup: the verification step is reached",
+            "signup: there is no email verification step",
+            page.locator('input[inputmode="numeric"]').count() == 0,
+        )
+        record(
+            "signup: the password step is reached straight away",
             page.locator('input[type="password"]').count() > 0,
         )
         if page.locator('input[type="password"]').count():
             passwords = page.locator('input[type="password"]')
-            passwords.nth(0).fill("Bronee@2026")
-            passwords.nth(1).fill("Bronee@2026")
+            passwords.nth(0).fill("Bronne@2026")
+            passwords.nth(1).fill("Bronne@2026")
             page.click('button:has-text("Submit registration")')
             page.wait_for_timeout(2000)
         record(
@@ -188,7 +188,7 @@ def run() -> int:
         page.goto(f"{BASE}/login", wait_until="networkidle")
         page.wait_for_timeout(700)
         page.fill('input[type="email"]', "hr@bronneltd.com")
-        page.fill('input[type="password"]', "Bronee@2026")
+        page.fill('input[type="password"]', "Bronne@2026")
         page.click('button:has-text("Login")')
         page.wait_for_timeout(2200)
         page.goto(f"{BASE}/hr/sheets", wait_until="networkidle")

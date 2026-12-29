@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   ArrowRight,
@@ -17,24 +17,20 @@ import {
   Timer,
   Wallet,
 } from 'lucide-react';
-import { NumberingBar } from '@/components/ui/list-numbering';
 import { api } from '@/lib/api';
 import { useAsync, useNow } from '@/lib/hooks';
-import { getCachedPosition, getPosition } from '@/lib/geo';
+import { getPosition } from '@/lib/geo';
 import { cn } from '@/lib/cn';
-import { formatDate, formatDuration, formatHoursMinutes, formatTime, todayBD } from '@/lib/time';
-import { shiftLabel } from '@/lib/status';
+import { formatDate, formatDuration, formatHoursMinutes, formatTime } from '@/lib/time';
 import { useToast } from '@/components/ui/overlay';
 import { Alert } from '@/components/ui/forms';
-import { Badge, PageHeader, ProgressRing, SectionCard, StatCard } from '@/components/ui/primitives';
-import { scheduleFor } from '@shared/attendance';
-import { SHIFT_BY_CODE, VERIFICATION } from '@shared/constants';
+import { Avatar, Badge, PageHeader, ProgressRing, SectionCard, StatCard } from '@/components/ui/primitives';
+import { SHIFT_BY_CODE } from '@shared/constants';
 import type { EmployeeDashboard } from '@shared/types';
 
 export function DashboardPage() {
   const toast = useToast();
   const now = useNow(1000);
-  const navigate = useNavigate();
   const [busy, setBusy] = useState<string | null>(null);
   const { data, loading, reload, error } = useAsync<EmployeeDashboard>(
     () => api.employeeDashboard(),
@@ -48,72 +44,29 @@ export function DashboardPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Boolean(data)]);
 
-  /**
-   * The automatic attendance tick (§6.2 – §6.8).
-   *
-   * It performs the automatic clock in at the scheduled shift start and the
-   * automatic clock out at the scheduled shift end, so the employee never has
-   * to press a button for either of them.
-   */
-  useEffect(() => {
-    if (!data) return;
-    let cancelled = false;
-    const tick = async () => {
-      try {
-        const position = await getCachedPosition();
-        const result = await api.attendanceTick({
-          latitude: position?.latitude ?? null,
-          longitude: position?.longitude ?? null,
-          accuracy: position?.accuracy ?? null,
-        });
-        if (cancelled) return;
-        if (result.changed) {
-          toast.success(
-            result.changed === 'CLOCKED_IN' ? 'Clocked in automatically' : 'Shift closed automatically',
-            result.message,
-          );
-          reload();
-        }
-      } catch {
-        /* the tick is best effort — the next one will try again */
-      }
-    };
-    const timer = window.setInterval(() => void tick(), 20_000);
-    void tick();
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [Boolean(data)]);
-
   const liveSeconds = useMemo(() => {
     if (!data?.today.workingStart || data.today.clockOut) {
       return data?.today.totalWorkingSeconds ?? 0;
     }
-    // The working counter keeps running while the employee is on a break —
-    // the break time is tracked on its own.
     const elapsed = Math.floor((now - new Date(data.today.workingStart).getTime()) / 1000);
-    return Math.max(0, elapsed);
+    return Math.max(0, elapsed - (data.today.totalBreakSeconds || 0));
   }, [data, now]);
-
-  /** The break that is running right now. */
-  const liveBreakSeconds = useMemo(() => {
-    if (!data?.today.onBreak || !data.today.breakStartedAt) return 0;
-    const elapsed = Math.floor((now - new Date(data.today.breakStartedAt).getTime()) / 1000);
-    return Math.max(0, elapsed);
-  }, [data, now]);
-
-  /** The break time of today, including the break that is running. */
-  const breakSecondsToday = (data?.today.totalBreakSeconds ?? 0) + liveBreakSeconds;
-
-  /** The schedule of today — it drives the pre-clock-in window. */
-  const schedule = useMemo(
-    () => scheduleFor(data?.user.shiftCode ?? 'MORNING', data?.today.workDate ?? todayBD()),
-    [data?.user.shiftCode, data?.today.workDate],
-  );
 
   const shift = data ? SHIFT_BY_CODE[data.today.shiftCode] : null;
+  const leave = data?.leave ?? { balances: [], taken: [] };
+
+  async function doPunchIn() {
+    setBusy('punch');
+    try {
+      const result = await api.punchIn();
+      toast.success('Punched in', result.message);
+      reload();
+    } catch (err) {
+      toast.error('Punch in failed', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function doClockIn() {
     setBusy('in');
@@ -126,8 +79,6 @@ export function DashboardPage() {
       });
       if (result.verification === 'SUCCESS') {
         toast.success('Clocked in', result.message);
-      } else if (result.verification === 'PENDING') {
-        toast.info('Pre-clock-in recorded', result.message);
       } else {
         toast.warning('Verification failed', result.message);
       }
@@ -160,29 +111,11 @@ export function DashboardPage() {
         toast.success('Break ended', 'Working time has resumed.');
       } else {
         await api.startBreak();
-        toast.info('Break started', 'The working counter keeps running while you are on break.');
+        toast.info('Break started', 'Break time is never counted as working time.');
       }
       reload();
     } catch (err) {
       toast.error('Break update failed', err instanceof Error ? err.message : undefined);
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  /**
-   * Stops the running break and opens Break Management.
-   * The break timer pauses the moment the break is closed.
-   */
-  async function stopBreak() {
-    setBusy('break');
-    try {
-      await api.endBreak();
-      toast.success('Break stopped', 'The break timer is stopped and the working counter keeps running.');
-      reload();
-      navigate('/employee/break');
-    } catch (err) {
-      toast.error('Could not stop the break', err instanceof Error ? err.message : undefined);
     } finally {
       setBusy(null);
     }
@@ -199,15 +132,6 @@ export function DashboardPage() {
 
   const { user, today, month, recentActivity, quickAccess } = data;
   const working = today.working;
-  const minutesToStart = Math.round((Date.parse(schedule.start) - now) / 60000);
-  /** A punch taken before the scheduled start is a pre-clock-in (§6.2). */
-  const isBeforeShift = minutesToStart > 0;
-  const tooEarly = minutesToStart > VERIFICATION.PRE_CLOCK_IN_MAX;
-  /** The pre-clock-in opens 15 minutes before the shift. */
-  const preClockInOpensAt = new Date(
-    Date.parse(schedule.start) - VERIFICATION.PRE_CLOCK_IN_MAX * 60_000,
-  );
-  const waitingForShift = Boolean(today.punchIn) && !today.workingStart && !today.clockOut;
   const shiftProgress = shift
     ? Math.min(
         1,
@@ -218,7 +142,8 @@ export function DashboardPage() {
               1,
               shift.endMinutes -
                 shift.startMinutes +
-                (shift.endNextDay ? 1440 : 0),
+                (shift.endNextDay ? 1440 : 0) +
+                0,
             ),
           ),
         )
@@ -244,7 +169,8 @@ export function DashboardPage() {
         transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
         className="card overflow-hidden"
       >
-        <div className="flex flex-col gap-3 border-b border-line bg-[linear-gradient(110deg,#faf9ff,#ffffff_60%)] px-5 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
+        <div className="flex flex-wrap items-center gap-4 border-b border-line bg-[linear-gradient(110deg,#faf9ff,#ffffff_60%)] px-5 py-4">
+          <Avatar name={user.fullName} size={52} />
           <div className="min-w-0 flex-1">
             <p className="text-[17px] font-semibold tracking-[-0.015em] text-ink">{user.fullName}</p>
             <p className="mt-0.5 text-[12.5px] text-ink-muted">
@@ -255,7 +181,7 @@ export function DashboardPage() {
             <Badge tone="brand">{user.departmentName}</Badge>
             {user.subDepartmentName && <Badge tone="neutral">{user.subDepartmentName}</Badge>}
             <Badge tone="info" dot>
-              {shiftLabel(user.shiftCode)}
+              {user.shiftName}
             </Badge>
           </div>
         </div>
@@ -271,75 +197,78 @@ export function DashboardPage() {
             >
               <div>
                 <p className="text-[11px] font-medium uppercase tracking-[0.1em] text-ink-faint">
-                  {today.onBreak
-                    ? 'On break'
-                    : working
-                      ? 'Working'
-                      : waitingForShift
-                        ? 'Pre-clocked'
+                  {working
+                    ? 'Working'
+                    : today.onBreak
+                      ? 'On break'
+                      : today.workingStart
+                        ? 'Clocked in'
                         : today.punchIn
-                          ? 'Recorded'
+                          ? 'Punched in'
                           : 'Not started'}
                 </p>
                 <p className="mt-1 font-mono text-[27px] font-semibold leading-none tabular-nums text-ink">
                   {formatDuration(liveSeconds).slice(0, 5)}
                 </p>
                 <p className="mt-1 text-[11px] text-ink-faint">
-                  {waitingForShift
-                    ? `Automatic clock in at ${formatTime(schedule.start)}`
-                    : today.onBreak
-                      ? `Working ${formatDuration(liveSeconds).slice(0, 5)} · break ${formatDuration(liveBreakSeconds).slice(0, 5)}`
-                      : 'Live working timer'}
+                  {today.onBreak ? 'Break running' : 'Live working timer'}
                 </p>
               </div>
             </ProgressRing>
 
-            <div className="mt-4 flex flex-wrap justify-center gap-2">
+            {/* The duty starts with a Punch In and continues with a Clock In. */}
+            <ol className="mt-4 flex w-full items-center gap-2" aria-label="Duty steps">
+              {[
+                { key: 'punch', label: 'Punch In', done: Boolean(today.punchIn) },
+                { key: 'clock', label: 'Clock In', done: Boolean(today.workingStart) },
+              ].map((step, index) => (
+                <li key={step.key} className="flex flex-1 items-center gap-2">
+                  <span
+                    className={cn(
+                      'grid h-6 w-6 shrink-0 place-items-center rounded-full text-[11px] font-semibold',
+                      step.done
+                        ? 'bg-ok text-white'
+                        : today.punchIn && index === 1
+                          ? 'bg-brand-600 text-white'
+                          : 'bg-surface-sunken text-ink-faint',
+                    )}
+                  >
+                    {index + 1}
+                  </span>
+                  <span
+                    className={cn(
+                      'text-[12px] font-medium',
+                      step.done || (today.punchIn && index === 1) ? 'text-ink' : 'text-ink-faint',
+                    )}
+                  >
+                    {step.label}
+                  </span>
+                  {index === 0 && (
+                    <span aria-hidden className="h-px flex-1 bg-line" />
+                  )}
+                </li>
+              ))}
+            </ol>
+
+            <div className="mt-3 flex flex-wrap justify-center gap-2">
               {!today.punchIn && (
-                <button
-                  type="button"
-                  className={cn('btn-sm', isBeforeShift ? 'btn-primary' : 'btn-secondary')}
-                  onClick={doClockIn}
-                  disabled={busy !== null || tooEarly}
-                  title={
-                    isBeforeShift
-                      ? 'Pre-clock-in: the punch is stored and the system verifies you at the shift start.'
-                      : 'Clock in and verify the office network or the office location.'
-                  }
-                >
+                <button type="button" className="btn-primary btn-sm" onClick={doPunchIn} disabled={busy !== null}>
                   <LogIn size={15} />
-                  {busy === 'in'
-                    ? 'Verifying…'
-                    : isBeforeShift
-                      ? 'Pre-Clock In'
-                      : 'Clock In'}
+                  {busy === 'punch' ? 'Punching in…' : 'Punch In'}
                 </button>
               )}
-              {waitingForShift && (
-                <span className="chip-info">
-                  <Timer size={13} />
-                  Verified automatically at {formatTime(schedule.start)}
-                </span>
+              {today.punchIn && !today.workingStart && !today.clockOut && (
+                <button type="button" className="btn-primary btn-sm" onClick={doClockIn} disabled={busy !== null}>
+                  <Timer size={15} />
+                  {busy === 'in' ? 'Verifying…' : 'Clock In'}
+                </button>
               )}
-              {today.punchIn && today.workingStart && !today.clockOut && (
+              {today.punchIn && !today.clockOut && (
                 <>
-                  {today.onBreak ? (
-                    <button
-                      type="button"
-                      className="btn-primary btn-sm"
-                      onClick={stopBreak}
-                      disabled={busy !== null}
-                      title="Stop the running break and open Break Management"
-                    >
-                      <PlayCircle size={15} />
-                      Stop break
-                    </button>
-                  ) : (
-                    <button type="button" className="btn-secondary btn-sm" onClick={toggleBreak} disabled={busy !== null}>
-                      <Coffee size={15} />
-                      Take break
-                    </button>
-                  )}
+                  <button type="button" className="btn-secondary btn-sm" onClick={toggleBreak} disabled={busy !== null}>
+                    {today.onBreak ? <PlayCircle size={15} /> : <Coffee size={15} />}
+                    {today.onBreak ? 'Resume working' : 'Take break'}
+                  </button>
                   <button type="button" className="btn-secondary btn-sm" onClick={doClockOut} disabled={busy !== null}>
                     <LogOut size={15} />
                     {busy === 'out' ? 'Closing…' : 'Clock Out'}
@@ -353,20 +282,6 @@ export function DashboardPage() {
                 </span>
               )}
             </div>
-
-            {tooEarly && !today.punchIn && (
-              <p className="mt-3 text-center text-[11.5px] text-ink-faint">
-                Pre-clock-in opens at {formatTime(preClockInOpensAt)} — {VERIFICATION.PRE_CLOCK_IN_MIN} to{' '}
-                {VERIFICATION.PRE_CLOCK_IN_MAX} minutes before your shift starts at{' '}
-                {formatTime(schedule.start)}.
-              </p>
-            )}
-            {!tooEarly && isBeforeShift && !today.punchIn && (
-              <p className="mt-3 text-center text-[11.5px] text-ink-faint">
-                Pre-clock-in is open. The punch is stored now and the system verifies the office network
-                or the office location at {formatTime(schedule.start)}.
-              </p>
-            )}
 
             {today.verificationResult === 'FAILED' && (
               <Alert tone="bad" className="mt-4 w-full text-left">
@@ -388,19 +303,17 @@ export function DashboardPage() {
                 {[
                   {
                     label: 'Total working time',
-                    value: formatHoursMinutes(
-                      today.clockOut ? today.totalWorkingSeconds : liveSeconds,
-                    ),
+                    value: formatHoursMinutes(today.totalWorkingSeconds),
                     icon: <Timer size={15} />,
                   },
                   {
                     label: 'Total break time',
-                    value: formatHoursMinutes(breakSecondsToday),
+                    value: formatHoursMinutes(today.totalBreakSeconds),
                     icon: <Coffee size={15} />,
                   },
                   {
                     label: 'Break sessions',
-                    value: String(today.breakSessions + (today.onBreak ? 1 : 0)),
+                    value: String(today.breakSessions),
                     icon: <ClipboardList size={15} />,
                   },
                   {
@@ -470,19 +383,12 @@ export function DashboardPage() {
       </motion.section>
 
       {/* ---------------- quick access ---------------- */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <StatCard
           label="Pending tasks"
           value={quickAccess.pendingTasks}
           icon={<ClipboardList size={17} />}
           hint="Assigned to you"
-        />
-        <StatCard
-          label="Leave balance"
-          value={`${quickAccess.leaveBalance} days`}
-          icon={<CalendarClock size={17} />}
-          tone="info"
-          hint="Remaining entitlement"
         />
         <StatCard
           label="Notifications"
@@ -493,21 +399,58 @@ export function DashboardPage() {
         />
         <StatCard
           label="Current shift"
-          value={
-            quickAccess.currentRoster
-              ? shiftLabel(quickAccess.currentRoster.shiftCode)
-              : 'Not scheduled'
-          }
+          value={quickAccess.currentRoster?.shiftName ?? 'Not scheduled'}
           icon={<BriefcaseBusiness size={17} />}
           tone="ok"
           hint={quickAccess.currentRoster ? formatDate(quickAccess.currentRoster.date) : 'No roster entry'}
         />
       </div>
 
+      {/* ---------------- leave ---------------- */}
+      <SectionCard
+        title="Leave"
+        subtitle="Your leave balance and the leave you have taken"
+        padded={false}
+        numberingToggle
+      >
+        <div className="divide-y divide-line">
+          {leave.balances.map((row) => (
+            <div key={row.type} className="flex items-center justify-between gap-3 px-5 py-3">
+              <span className="text-[13.5px] font-medium text-ink">{row.type}</span>
+              <span className="text-[13px] text-ink-soft">
+                {row.remaining === null
+                  ? `${row.used} days taken`
+                  : `${row.remaining} days left`}
+                {row.remaining !== null && (
+                  <span className="ml-1 text-[12px] text-ink-faint">
+                    {`${row.used} of ${row.entitlement} used`}
+                  </span>
+                )}
+              </span>
+            </div>
+          ))}
+          {leave.taken.map((row, i) => (
+            <div key={`${row.type}-${row.fromDate ?? 'x'}-${i}`} className="px-5 py-3">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[13.5px] font-medium text-ink">{row.type}</span>
+                <span className="text-[13px] text-ink-soft">{row.days} days taken</span>
+              </div>
+              {row.reason && (
+                <p className="mt-1 text-[12.5px] leading-relaxed text-ink-muted">{row.reason}</p>
+              )}
+              <p className="mt-1 text-[11.5px] text-ink-faint">
+                {formatDate(row.fromDate)} — {formatDate(row.toDate)} · {row.status}
+              </p>
+            </div>
+          ))}
+        </div>
+      </SectionCard>
+
       {/* ---------------- upcoming deadlines ---------------- */}
       <SectionCard
         title="Upcoming deadlines"
         subtitle="Your nearest task due dates"
+        numberingToggle
         action={
           <Link to="/employee/tasks" className="btn-ghost btn-sm">
             All tasks
@@ -519,22 +462,19 @@ export function DashboardPage() {
         {quickAccess.upcomingDeadlines.length === 0 ? (
           <p className="px-5 py-8 text-center text-[13px] text-ink-faint">No upcoming deadlines.</p>
         ) : (
-                    <div>
-            <NumberingBar className="mb-2" />
-            <ul className="serial-list divide-y divide-line">
+          <ul className="serial-list divide-y divide-line">
             {quickAccess.upcomingDeadlines.map((deadline) => (
-            <li key={deadline.taskId} className="flex items-center gap-3 px-5 py-3">
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-surface-sunken text-ink-faint">
-            <CalendarClock size={15} />
-            </span>
-            <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-ink">
-            {deadline.name}
-            </span>
-            <span className="shrink-0 text-[12.5px] text-ink-muted">{formatDate(deadline.dueDate)}</span>
-            </li>
+              <li key={deadline.taskId} className="flex items-center gap-3 px-5 py-3">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-surface-sunken text-ink-faint">
+                  <CalendarClock size={15} />
+                </span>
+                <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-ink">
+                  {deadline.name}
+                </span>
+                <span className="shrink-0 text-[12.5px] text-ink-muted">{formatDate(deadline.dueDate)}</span>
+              </li>
             ))}
-            </ul>
-          </div>
+          </ul>
         )}
       </SectionCard>
 

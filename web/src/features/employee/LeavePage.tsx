@@ -10,6 +10,8 @@ import { Badge, EmptyState, PageHeader, SectionCard, StatCard } from '@/componen
 import { DataTable, type Column } from '@/components/ui/data';
 import { Modal } from '@/components/ui/overlay';
 import { LEAVE_TYPES } from '@shared/constants';
+import { leaveNeedsDetail } from '@shared/leave';
+import { isLatinOnly } from '@shared/text';
 import type { LeaveApplication, RosterChangeRequest } from '@shared/types';
 
 export function LeavePage() {
@@ -42,9 +44,22 @@ export function LeavePage() {
     );
   }, [form.fromDate, form.toDate]);
 
+  const needsDetail = leaveNeedsDetail(form.leaveType);
+  const reasonNotEnglish = form.reason.trim().length > 0 && !isLatinOnly(form.reason);
+
   async function submitLeave() {
-    if (!form.reason.trim()) {
-      toast.warning('Add a reason', 'HR needs a reason to review the application.');
+    const reason = form.reason.trim();
+    if (!reason) {
+      toast.warning(
+        needsDetail ? 'Details required' : 'Add a reason',
+        needsDetail
+          ? 'Write which leave this is before submitting.'
+          : 'HR needs a reason to review the application.',
+      );
+      return;
+    }
+    if (needsDetail && !isLatinOnly(reason)) {
+      toast.warning('English only', 'This must be written in English.');
       return;
     }
     setBusy(true);
@@ -125,6 +140,7 @@ export function LeavePage() {
   ];
 
   const balance = data?.balance ?? [];
+  const taken = data?.taken ?? [];
   const applications = data?.applications ?? [];
 
   return (
@@ -147,21 +163,37 @@ export function LeavePage() {
       />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {balance
-          .filter((b) => b.entitlement > 0)
-          .map((b) => (
-            <StatCard
-              key={b.type}
-              label={b.type}
-              value={`${b.remaining} days left`}
-              hint={`${b.used} of ${b.entitlement} used`}
-              icon={<CalendarDays size={17} />}
-              tone={b.remaining === 0 ? 'bad' : b.remaining <= 2 ? 'warn' : 'brand'}
-            />
-          ))}
+        {balance.map((b) => (
+          <StatCard
+            key={b.type}
+            label={b.type}
+            value={b.remaining === null ? `${b.used} days taken` : `${b.remaining} days left`}
+            hint={
+              b.remaining === null
+                ? b.type === 'Weekly Off'
+                  ? 'Off days taken'
+                  : 'No limit'
+                : `${b.used} of ${b.entitlement} used`
+            }
+            icon={<CalendarDays size={17} />}
+            tone={b.remaining === 0 ? 'bad' : b.remaining !== null && b.remaining <= 2 ? 'warn' : 'brand'}
+          />
+        ))}
+        {taken.map((t, i) => (
+          <StatCard
+            key={`${t.type}-${t.fromDate ?? 'x'}-${i}`}
+            label={t.type}
+            value={`${t.days} days taken`}
+            hint={`${formatDate(t.fromDate)} — ${formatDate(t.toDate)} · ${t.status}`}
+            icon={<CalendarDays size={17} />}
+            tone="warn"
+          />
+        ))}
       </div>
 
-      <SectionCard title="My applications" padded={false}>
+      <SectionCard title="My applications" padded={false}
+        numberingToggle
+      >
         <DataTable
           columns={columns}
           rows={applications as (LeaveApplication & Record<string, unknown>)[]}
@@ -174,7 +206,9 @@ export function LeavePage() {
       </SectionCard>
 
       {applications.some((a) => a.status === 'Declined') && (
-        <SectionCard title="Declined applications" padded={false}>
+        <SectionCard title="Declined applications" padded={false}
+        numberingToggle
+      >
           <ul className="serial-list divide-y divide-line">
             {applications
               .filter((a) => a.status === 'Declined')
@@ -195,6 +229,7 @@ export function LeavePage() {
         title="Roster change requests"
         subtitle="Off day or shift changes requested through leave management"
         padded={false}
+        numberingToggle
       >
         {(changes.data ?? []).length === 0 ? (
           <EmptyState
@@ -250,6 +285,7 @@ export function LeavePage() {
             label="Leave Type"
             value={form.leaveType}
             onChange={(e) => setForm({ ...form, leaveType: e.target.value })}
+            hint="Unpaid Leave and Others need a written detail before you can submit."
           >
             {LEAVE_TYPES.map((type) => (
               <option key={type} value={type}>
@@ -277,11 +313,19 @@ export function LeavePage() {
             <span className="font-semibold text-ink">{totalDays || '—'}</span>
           </div>
           <Textarea
-            label="Reason"
+            label={needsDetail ? 'Details' : 'Reason'}
             rows={3}
+            required={needsDetail}
             value={form.reason}
             onChange={(e) => setForm({ ...form, reason: e.target.value })}
-            placeholder="Why do you need this leave?"
+            placeholder={needsDetail ? 'Write which leave this is' : 'Why do you need this leave?'}
+            hint={
+              reasonNotEnglish
+                ? 'This must be written in English.'
+                : needsDetail
+                  ? 'Write which leave this is — this is required.'
+                  : undefined
+            }
           />
           <Input
             label="Attachment"

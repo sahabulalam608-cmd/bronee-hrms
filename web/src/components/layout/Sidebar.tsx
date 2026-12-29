@@ -1,6 +1,7 @@
 import { type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { cn } from '@/lib/cn';
+import { BrandMark } from '@/components/ui/brand-mark';
 
 export interface NavItem {
   key: string;
@@ -12,7 +13,6 @@ export interface NavItem {
 }
 
 interface Props {
-  logo: string;
   title: string;
   subtitle: string;
   items: NavItem[];
@@ -22,7 +22,6 @@ interface Props {
 }
 
 export function Sidebar({
-  logo,
   title,
   subtitle,
   items,
@@ -40,20 +39,13 @@ export function Sidebar({
   return (
     <aside
       className={cn(
-        'app-sidebar hidden shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-300 ease-out lg:flex',
+        'hidden shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-300 ease-out lg:flex',
         collapsed ? 'w-[76px]' : 'w-[264px]',
       )}
     >
       <div className={cn('flex h-[68px] items-center border-b border-line', collapsed ? 'justify-center px-2' : 'px-5')}>
         <Link to="/" className="flex min-w-0 items-center gap-2.5">
-          <img
-            src={logo}
-            alt="BRONEE"
-            className={cn(
-              'shrink-0 rounded-lg object-contain transition-all duration-300',
-              collapsed ? 'h-9 w-9' : 'h-9 w-9',
-            )}
-          />
+          <BrandMark size="sm" className="transition-all duration-300" />
           {!collapsed && (
             <span className="min-w-0">
               <span className="block truncate text-[14px] font-semibold tracking-[-0.01em] text-ink">{title}</span>

@@ -125,7 +125,9 @@ export function OvertimePage() {
         />
       </div>
 
-      <SectionCard title="My overtime requests" padded={false}>
+      <SectionCard title="My overtime requests" padded={false}
+        numberingToggle
+      >
         <DataTable
           columns={columns}
           rows={requests as (OvertimeRequest & Record<string, unknown>)[]}

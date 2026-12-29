@@ -17,6 +17,7 @@ import { Badge, EmptyState, MetaRow, PageHeader, SectionCard } from '@/component
 import { Modal } from '@/components/ui/overlay';
 import { DataTable, type Column } from '@/components/ui/data';
 import { Tabs } from '@/components/ui/data';
+import { SmartLink } from '@/components/ui/links';
 import type { Task } from '@shared/types';
 
 const TABS = [
@@ -142,7 +143,9 @@ export function TasksPage() {
           />
         </div>
       ) : (
-        <SectionCard padded={false}>
+        <SectionCard padded={false}
+        numberingToggle
+      >
           <DataTable
             columns={columns}
             rows={filtered as (Task & Record<string, unknown>)[]}
@@ -198,14 +201,7 @@ export function TasksPage() {
                 label="Reference link"
                 value={
                   selected.referenceLink ? (
-                    <a
-                      href={selected.referenceLink}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-brand-700 hover:text-brand-800"
-                    >
-                      Open <ExternalLink size={12} />
-                    </a>
+                    <SmartLink href={selected.referenceLink} />
                   ) : (
                     '—'
                   )

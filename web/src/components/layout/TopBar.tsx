@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, ChevronDown, LogOut, Menu, Monitor, ShieldCheck, Smartphone, User } from 'lucide-react';
+import { ArrowRight, Bell, ChevronDown, LogOut, Menu, ShieldCheck, User } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
-import { formatDate, formatTimeSeconds } from '@/lib/time';
-import { useViewMode } from '@/lib/view-mode';
+import { formatDate, formatDateTime, formatTimeSeconds } from '@/lib/time';
 import { Avatar, Badge } from '@/components/ui/primitives';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { NotificationBell, type BellNotification } from './NotificationBell';
+import type { Notification } from '@shared/types';
 
 export function BdClock({ className }: { className?: string }) {
   const [now, setNow] = useState(() => new Date());
@@ -29,36 +29,45 @@ export function TopBar({
   onOpenMobileNav,
   unreadNotifications = 0,
   notificationsTo = '/employee/notifications',
-  notifications,
-  profilePhotoUrl,
-  onMarkNotificationRead,
-  onMarkAllNotificationsRead,
-  notificationEmptyLabel,
-  notificationEmptyHint,
 }: {
   onOpenMobileNav: () => void;
   unreadNotifications?: number;
   notificationsTo?: string;
-  /** The notifications shown in the bell. Without them the bell only links out. */
-  notifications?: BellNotification[];
-  /** The profile photo of the signed-in employee. */
-  profilePhotoUrl?: string | null;
-  onMarkNotificationRead?: (id: string) => void;
-  onMarkAllNotificationsRead?: () => void;
-  notificationEmptyLabel?: string;
-  notificationEmptyHint?: string;
 }) {
   const { user, signOut } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
-  // A phone can show the portal as a normal page or as the desktop layout.
-  const { isDesktopView, toggle: toggleViewMode } = useViewMode();
+  const [bellOpen, setBellOpen] = useState(false);
+  const [summary, setSummary] = useState<Notification[]>([]);
 
   useEffect(() => {
-    if (!menuOpen) return;
-    const close = () => setMenuOpen(false);
+    if (!menuOpen && !bellOpen) return;
+    const close = () => {
+      setMenuOpen(false);
+      setBellOpen(false);
+    };
     window.addEventListener('click', close);
     return () => window.removeEventListener('click', close);
-  }, [menuOpen]);
+  }, [menuOpen, bellOpen]);
+
+  /**
+   * The bell opens a short summary of the latest notifications. The full
+   * details live on the notifications page the bell links to.
+   */
+  useEffect(() => {
+    if (!bellOpen) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const items = await api.employeeNotifications();
+        if (!cancelled) setSummary(items.slice(0, 5));
+      } catch {
+        /* the summary is decorative — a failure must not break the shell */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [bellOpen]);
 
   if (!user) return null;
   const totalUnread = unreadNotifications;
@@ -88,33 +97,16 @@ export function TopBar({
         <BdClock />
       </div>
 
-      {/* On a phone: the normal browser page, or the full desktop layout. */}
-      <button
-        type="button"
-        onClick={toggleViewMode}
-        className="view-mode-toggle btn-ghost btn-sm gap-1.5 px-2"
-        aria-label={isDesktopView ? 'Switch to browser view' : 'Switch to desktop view'}
-        title={isDesktopView ? 'Browser view' : 'Desktop view'}
-      >
-        {isDesktopView ? <Smartphone size={17} /> : <Monitor size={17} />}
-        <span className="hidden sm:inline">{isDesktopView ? 'Browser view' : 'Desktop view'}</span>
-      </button>
-
-      {notifications ? (
-        <NotificationBell
-          items={notifications}
-          unreadCount={totalUnread}
-          viewAllTo={notificationsTo}
-          onMarkRead={onMarkNotificationRead}
-          onMarkAllRead={onMarkAllNotificationsRead}
-          emptyLabel={notificationEmptyLabel}
-          emptyHint={notificationEmptyHint}
-        />
-      ) : (
-        <Link
-          to={notificationsTo}
-          className="btn-icon relative"
+      <div className="relative">
+        <button
+          type="button"
+          aria-expanded={bellOpen}
           aria-label={`Notifications${totalUnread ? ` (${totalUnread} unread)` : ''}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            setBellOpen((v) => !v);
+          }}
+          className="btn-icon relative"
         >
           <Bell size={19} />
           {totalUnread > 0 && (
@@ -122,8 +114,65 @@ export function TopBar({
               {totalUnread > 9 ? '9+' : totalUnread}
             </span>
           )}
-        </Link>
-      )}
+        </button>
+
+        <AnimatePresence>
+          {bellOpen && (
+            <motion.div
+              initial={{ opacity: 0, y: 6, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 4, scale: 0.98 }}
+              transition={{ duration: 0.16 }}
+              onClick={(e) => e.stopPropagation()}
+              className="absolute right-0 top-full z-40 mt-2 w-[340px] overflow-hidden rounded-2xl border border-line bg-surface shadow-lift"
+            >
+              <div className="flex items-center justify-between border-b border-line px-4 py-3">
+                <p className="text-[13.5px] font-semibold text-ink">Notifications</p>
+                {totalUnread > 0 && (
+                  <span className="text-[11.5px] text-ink-faint">{totalUnread} unread</span>
+                )}
+              </div>
+              {summary.length === 0 ? (
+                <p className="px-4 py-6 text-center text-[12.5px] text-ink-faint">
+                  No notifications yet.
+                </p>
+              ) : (
+                <ul className="max-h-80 divide-y divide-line overflow-y-auto">
+                  {summary.map((notification) => (
+                    <li key={notification.id} className="flex gap-2.5 px-4 py-3">
+                      <span
+                        className={cn(
+                          'mt-1.5 h-2 w-2 shrink-0 rounded-full',
+                          notification.read ? 'bg-transparent' : 'bg-brand-600',
+                        )}
+                      />
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-semibold text-ink">{notification.title}</p>
+                        <p className="mt-0.5 line-clamp-2 text-[12px] leading-relaxed text-ink-muted">
+                          {notification.message}
+                        </p>
+                        <p className="mt-1 text-[11px] text-ink-faint">
+                          {formatDateTime(notification.createdAt)}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="border-t border-line">
+                <Link
+                  to={notificationsTo}
+                  onClick={() => setBellOpen(false)}
+                  className="flex items-center justify-center gap-1.5 px-4 py-3 text-[12.5px] font-semibold text-brand-700 transition-colors hover:bg-surface-sunken"
+                >
+                  View all notifications
+                  <ArrowRight size={14} />
+                </Link>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
 
       <div className="relative">
         <button
@@ -136,7 +185,7 @@ export function TopBar({
           }}
           className="flex items-center gap-2 rounded-xl px-1.5 py-1 transition-colors hover:bg-surface-sunken"
         >
-          <Avatar name={user.fullName} src={profilePhotoUrl ?? undefined} size={34} />
+          <Avatar name={user.fullName} size={34} />
           <ChevronDown size={15} className="hidden text-ink-faint sm:block" />
         </button>
 
@@ -151,7 +200,7 @@ export function TopBar({
               className="absolute right-0 top-full z-40 mt-2 w-64 overflow-hidden rounded-2xl border border-line bg-surface shadow-lift"
             >
               <div className="flex items-center gap-3 border-b border-line px-4 py-3.5">
-                <Avatar name={user.fullName} src={profilePhotoUrl ?? undefined} size={40} />
+                <Avatar name={user.fullName} size={40} />
                 <div className="min-w-0">
                   <p className="truncate text-[13.5px] font-semibold text-ink">{user.fullName}</p>
                   <p className="truncate text-[12px] text-ink-faint">{user.email}</p>

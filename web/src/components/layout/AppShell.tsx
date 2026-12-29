@@ -3,42 +3,28 @@ import { Link, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import { BrandMark } from '@/components/ui/brand-mark';
 import type { NavItem } from './Sidebar';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
-import type { BellNotification } from './NotificationBell';
 
 interface Props {
-  logo: string;
   title: string;
   subtitle: string;
   items: NavItem[];
   bottomNav?: NavItem[];
   unreadNotifications?: number;
   notificationsTo?: string;
-  notifications?: BellNotification[];
-  profilePhotoUrl?: string | null;
-  onMarkNotificationRead?: (id: string) => void;
-  onMarkAllNotificationsRead?: () => void;
-  notificationEmptyLabel?: string;
-  notificationEmptyHint?: string;
   children: ReactNode;
 }
 
 export function AppShell({
-  logo,
   title,
   subtitle,
   items,
   bottomNav,
   unreadNotifications = 0,
   notificationsTo,
-  notifications,
-  profilePhotoUrl,
-  onMarkNotificationRead,
-  onMarkAllNotificationsRead,
-  notificationEmptyLabel,
-  notificationEmptyHint,
   children,
 }: Props) {
   const [collapsed, setCollapsed] = useState(false);
@@ -46,9 +32,8 @@ export function AppShell({
   const { pathname } = useLocation();
 
   return (
-    <div className="app-shell flex h-full min-h-screen bg-surface-sunken">
+    <div className="flex h-full min-h-screen bg-surface-sunken">
       <Sidebar
-        logo={logo}
         title={title}
         subtitle={subtitle}
         items={items}
@@ -61,15 +46,9 @@ export function AppShell({
           onOpenMobileNav={() => setMobileNavOpen(true)}
           unreadNotifications={unreadNotifications}
           notificationsTo={notificationsTo}
-          notifications={notifications}
-          profilePhotoUrl={profilePhotoUrl}
-          onMarkNotificationRead={onMarkNotificationRead}
-          onMarkAllNotificationsRead={onMarkAllNotificationsRead}
-          notificationEmptyLabel={notificationEmptyLabel}
-          notificationEmptyHint={notificationEmptyHint}
         />
 
-        <main className="app-main scroll-touch flex-1 overflow-y-auto px-4 pb-28 pt-5 sm:px-6 lg:pb-10">
+        <main className="scroll-touch flex-1 overflow-y-auto px-4 pb-28 pt-5 sm:px-6 lg:pb-10">
           <motion.div
             key={pathname}
             initial={{ opacity: 0, y: 8 }}
@@ -102,7 +81,7 @@ export function AppShell({
             >
               <div className="flex h-[68px] items-center justify-between border-b border-line px-5">
                 <Link to="/" className="flex items-center gap-2.5" onClick={() => setMobileNavOpen(false)}>
-                  <img src={logo} alt="BRONEE" className="h-9 w-9 rounded-lg object-contain" />
+                  <BrandMark size="sm" />
                   <span>
                     <span className="block text-[14px] font-semibold text-ink">{title}</span>
                     <span className="block text-[11px] text-ink-faint">{subtitle}</span>

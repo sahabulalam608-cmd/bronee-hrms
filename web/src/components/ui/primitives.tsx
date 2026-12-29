@@ -2,6 +2,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { type ReactNode, type CSSProperties } from 'react';
 import { cn } from '@/lib/cn';
 import { avatarHue, initials } from '@/lib/format';
+import { NumberingToggle } from './list-numbering';
 
 /* ------------------------------------------------------------------ *
  * Badge
@@ -96,6 +97,7 @@ export function SectionCard({
   className,
   bodyClassName,
   padded = true,
+  numberingToggle = false,
 }: {
   title?: ReactNode;
   subtitle?: ReactNode;
@@ -104,16 +106,21 @@ export function SectionCard({
   className?: string;
   bodyClassName?: string;
   padded?: boolean;
+  /** Shows the serial-numbering switch directly above the list. */
+  numberingToggle?: boolean;
 }) {
   return (
     <section className={cn('card', className)}>
-      {(title || action) && (
+      {(title || action || numberingToggle) && (
         <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4">
           <div className="min-w-0">
             {title && <h2 className="section-title">{title}</h2>}
             {subtitle && <p className="mt-0.5 text-[12.5px] text-ink-faint">{subtitle}</p>}
           </div>
-          {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}
+          <div className="flex shrink-0 items-center gap-2">
+            {action}
+            {numberingToggle && <NumberingToggle />}
+          </div>
         </header>
       )}
       <div className={cn(padded && 'p-5', bodyClassName)}>{children}</div>

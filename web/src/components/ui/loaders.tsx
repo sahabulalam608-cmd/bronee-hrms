@@ -5,7 +5,7 @@ export function PageLoader() {
     <div className="grid min-h-screen place-items-center bg-surface-sunken">
       <div className="flex flex-col items-center gap-3">
         <Loader2 size={26} className="animate-spin text-brand-600" />
-        <p className="text-[12.5px] text-ink-faint">Loading BRONEE HRMS…</p>
+        <p className="text-[12.5px] text-ink-faint">Loading BRONNE HRMS…</p>
       </div>
     </div>
   );

@@ -72,16 +72,16 @@ with sync_playwright() as p:
     # ---------------- English only ----------------
     name = page.locator('input[name="fullName"]')
     name.fill("Karim")
-    name.type("カナ", delay=30)
+    name.type("করিম", delay=30)
     value = name.input_value()
-    check("non-latin rejected in the name field", "カ" not in value and "ナ" not in value, value)
+    check("non-latin rejected in the name field", "ক" not in value and "র" not in value and "ি" not in value, value)
     check("latin kept in the name field", "Karim" in value, value)
 
     # ---------------- stepper ----------------
     stepper = page.locator('ol[aria-label="Registration progress"]')
     check("stepper present", stepper.count() == 1, f"count={stepper.count()}")
     steps = stepper.locator("li")
-    check("four steps", steps.count() == 4, f"count={steps.count()}")
+    check("three steps", steps.count() == 3, f"count={steps.count()}")
     stepper.screenshot(path=str(SHOTS / "signup-stepper.png"))
 
     page.screenshot(path=str(SHOTS / "signup-mobile.png"), full_page=True)
@@ -89,7 +89,7 @@ with sync_playwright() as p:
     # ---------------- HR portal: serial numbering ----------------
     page.goto(f"{BASE}/login", wait_until="networkidle")
     page.fill('input[name="email"]', "hr@bronneltd.com")
-    page.fill('input[name="password"]', "Bronee@2026")
+    page.fill('input[name="password"]', "Bronne@2026")
     page.click('button[type="submit"]')
     page.wait_for_url(lambda url: "/login" not in url, timeout=15000)
     page.wait_for_load_state("networkidle")

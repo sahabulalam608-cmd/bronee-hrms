@@ -1,5 +1,5 @@
 /**
- * BRONEE HRMS — input rules for the registration form.
+ * BRONNE HRMS — input rules for the registration form.
  *
  * Every free-text field on the registration form accepts Latin characters
  * only. Characters written in any other script are silently discarded as they

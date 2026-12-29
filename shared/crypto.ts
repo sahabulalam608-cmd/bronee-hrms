@@ -1,5 +1,5 @@
 /**
- * BRONEE HRMS — password hashing and token helpers.
+ * BRONNE HRMS — password hashing and token helpers.
  * PBKDF2-SHA256 through Web Crypto, so the identical implementation runs in
  * the browser (demo adapter) and inside Cloudflare Workers (production API).
  */

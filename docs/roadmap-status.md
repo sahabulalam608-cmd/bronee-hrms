@@ -1,4 +1,4 @@
-# BRONEE HRMS — roadmap status
+# BRONNE HRMS — roadmap status
 
 Status against the 21-phase development roadmap in the project specification.
 
@@ -10,18 +10,18 @@ Legend: ✅ implemented · 🔶 implemented with a documented limitation · ⬜ 
 
 | # | Phase | Status | Notes |
 |---|---|---|---|
-| 01 | Complete Employee UI/UX design | ✅ | Design system in `web/src/index.css` + `components/ui/`. Light surface, soft shadows, restrained violet accent from the BRONEE mark, iOS-inspired motion, reduced-motion support, desktop sidebar (collapsible to icons) + mobile bottom nav. |
+| 01 | Complete Employee UI/UX design | ✅ | Design system in `web/src/index.css` + `components/ui/`. Light surface, soft shadows, restrained violet accent from the BRONNE mark, iOS-inspired motion, reduced-motion support, desktop sidebar (collapsible to icons) + mobile bottom nav. |
 | 02 | Employee database schema | ✅ | Drizzle schema in `worker/src/db/schema.ts`; 23 tables; migration `worker/migrations/0000_init.sql`. |
-| 03 | Employee authentication | ✅ | Login, signup with Gmail OTP, forgot/reset password, PBKDF2 hashing, revocable 12-hour sessions, the four login validation messages from §4.3. |
+| 03 | Employee authentication | ✅ | Login, registration with no email code (details, password, then HR approval), forgot/reset password over a six-digit email code, an HR-initiated password reset — HR creates a one-time link from Employee Management, the employee receives it by mail and can set a new password within 30 minutes, the sign-in page carries no self-service reset step, and the *Forgot Password* page only points to HR while the step-by-step instruction travels with the link in the mail, in English, PBKDF2 hashing, revocable 12-hour sessions, the four login validation messages from §4.3. The code is generated and verified by the Worker itself; the email that carries it goes out over SMTP from a plain Gmail mailbox at no cost (`docs/deployment-gmail-otp.md`), with the Cloudflare email binding and a simulated log as fallbacks. |
 | 04 | Department & employee signup | ✅ | Signup uses the exact department order from §4.2; Sales Team requires an active sub-department; duplicate employee ID and email rejected; HR approval queue with optional salary capture on approval. |
-| 05 | Attendance & shift engine | ✅ | Three shifts (Morning 9:20 AM – 6:00 PM, Evening 2:00 PM – 9:00 PM, Late Evening work-from-home 6:00 PM – 1:00 AM), overnight shifts, 1-minute verification window, office public IP + 50 m GPS geofence, pre-clock-in 10–15 minutes before the shift, automatic clock in at the shift start, automatic clock out at the shift end, pending-review late handling. |
+| 05 | Attendance & shift engine | ✅ | Three shifts — Morning 09:20–18:00 (office), Evening 14:00–21:00 (office), Late Evening 18:00–01:00 (work from home, no office verification); no split shift. The duty runs **Punch In → Clock In**: the punch records the timestamp and keeps the timer stopped, the clock-in performs the 1-minute verification window (office public IP + 50 m GPS geofence), pre-clock-in, pending-review late handling. |
 | 06 | Break management | ✅ | Start/end break, live timer, session count, monthly total, history, automatic close at shift end. |
-| 07 | Roster management | ✅ | 7-day overview, team shift view for the same day, unread update counter, roster change requests. |
-| 08 | Leave management | ✅ | Entitlement balance, application with duplicate and date-range validation, attachment reference, approval/decline notifications. |
+| 07 | Roster management | ✅ | 7-day overview, team shift view for the same day, unread update counter, roster change requests. The employee's roster page also carries a **team roster** — their own department, readable from yesterday to six days ahead, cut back to eight days by the server — and every earlier published day of their own roster. |
+| 08 | Leave management | ✅ | Five leave types — Weekly Off (one entry), Casual Leave (8 days), Sick Leave (12 days), Unpaid Leave and Others. Unpaid Leave and Others have no balance limit and need a written, English-only detail before the application can be sent. The employee dashboard shows Weekly Off, Sick Leave, Casual Leave and every Unpaid / Others application taken or applied for. Application with duplicate and date-range validation, attachment reference, approval/decline notifications. |
 | 09 | Overtime management | ✅ | Request → HR sets approved window → timer → actual duration recorded. Only approved overtime reaches payroll. |
 | 10 | Employee task management | ✅ | Task list, submission with link/file/note, submission history, reviewer feedback, status flow. |
 | 11 | Employee payroll view | 🔶 | The employee payroll screen was withdrawn by request — the employee portal has no **My Salary & Payslips** module, and the payroll sheet is managed in the HR portal only. Payroll data, publishing and the audit trail are unchanged. |
-| 12 | Notifications & PWA | ✅ | 16 notification types, read/unread, email status, installable PWA with offline shell. |
+| 12 | Notifications & PWA | ✅ | 16 notification types, read/unread, email status, installable PWA with offline shell. The bell icon opens a summary of the latest notifications; the Notifications page carries the full list. |
 
 ## Phase · HR Portal
 
@@ -30,7 +30,7 @@ Legend: ✅ implemented · 🔶 implemented with a documented limitation · ⬜ 
 | 13 | HR Portal UI/UX | ✅ | Same design system as the Employee Portal with a denser operational layout. |
 | 14 | HR database & API integration | ✅ | Hono + Drizzle + D1; the full `/api/hr/*` surface with per-route permission checks. |
 | 15 | Department & role management | ✅ | Department tree, sub-departments, protected ordering (HR directly above CEO, both last), deactivate-not-delete policy, role → permission matrix. |
-| 16 | HR roster management | ✅ | Create / edit / preview / publish / schedule, change diffing with notification only for changed employees, per-employee send with confirmation, staffing conflict warnings, version history. |
+| 16 | HR roster management | ✅ | Create / edit / preview / publish / schedule, change diffing with notification only for changed employees, per-employee send with confirmation from the **Individual Send** column and the *Notify employees* card, staffing conflict warnings, version history. A published roster is versioned: **Edit published roster** copies it into a new editable version rather than editing it in place. |
 | 17 | HR task dashboard | ✅ | KPI cards, priority/department/status breakdowns, overdue and pending-age buckets, date filter, CSV/Excel export with clickable reference links. |
 | 18 | Announcements & notifications | ✅ | 8 announcement types, audience targeting, schedule, email option, individual employee messaging, history and delivery status. |
 | 19 | Google Sheets integration | ✅ | Service-account auth, both spreadsheets, tab registry, validated pull and push, duplicate detection, retry/error log, credential-column refusal. |
@@ -83,39 +83,46 @@ served by `vite preview`), driven by a real Chromium browser through Playwright.
 |---|---|---|
 | Web app typecheck | `cd web && npx tsc --noEmit` | 0 errors |
 | Worker typecheck | `cd worker && npx tsc --noEmit` | 0 errors |
-| Production build | `cd web && npx vite build` | succeeds, 2 594 modules, PWA service worker generated (23 precached entries) |
-| Worker bundle | `cd worker && npx wrangler deploy --dry-run` | bundles, 373 KiB / 79 KiB gzip, no configuration warnings |
+| Production build | `cd web && npx vite build` | succeeds, 2 604 modules, PWA service worker generated (22 precached entries) |
+| Worker bundle | `cd worker && npx wrangler deploy --dry-run` | bundles, 994 KiB / 205 KiB gzip, no configuration warnings |
 
-### Browser tests — `tests/` (150 checks, all passing)
+### Browser tests — `tests/` (406 checks, all passing)
 
 | Suite | Checks | Covers |
 |---|---|---|
-| `tests/test_routes.py` | 37 | Sign-in page composition, all 20 HR routes, all 10 employee routes, session survival across a full page reload, sign-out, mobile layout at 390 px. A route only passes when the browser is still on that route **and** the module heading is rendered — a lost session cannot pass as a working page. |
-| `tests/test_flows.py` | 19 | Clock-in → working session, clock-out, break start/resume, leave application, HR approval, roster draft creation and publish, payroll publish, CSV export download, Sheets pull. |
+| `tests/test_routes.py` | 39 | Sign-in page composition, all 20 HR routes, all 10 employee routes, session survival across a full page reload, sign-out, mobile layout at 390 px. A route only passes when the browser is still on that route **and** the module heading is rendered — a lost session cannot pass as a working page. |
+| `tests/test_flows.py` | 19 | Punch In → Clock In → working session, clock-out, break start/resume, leave application, HR approval, roster draft creation and publish, payroll publish, CSV export download, Sheets pull. |
 | `tests/test_attendance_edges.py` | 9 | Clock-in inside the 1-minute window starts the timer from the scheduled shift start; clock-in after the window is held as **Pending Review**, the timer stays stopped, clock-out is refused, the record reaches the HR review queue and HR can clear it. The clock is driven with Playwright's clock API, so the result never depends on when the suite runs. |
-| `tests/test_signup.py` | 21 | The BRONEE mark appears exactly once per viewport, the sign-in and registration copy, the step indicator numbered from 01, and a full registration travelling from the form into the **Employee Signups** sheet with a zero-prefixed serial and a zero-prefixed mobile number. |
-| `tests/test_round8.py` | 32 | The three statements in the brand panel of both auth pages, English-only registration fields, the strict `01` + eleven-digit mobile rule, the step indicator moving to 02, an HR decision and its review note travelling back into the **Employee Signups** sheet, the serial numbering and its switch, and the measured contrast of every text tone. |
-| `tests/test_round9.py` | 32 | The brand-panel statements on the sign-in and registration pages with the bottom badge rows gone, the employee portal without a salary screen, a profile picture change that needs no permission, and every notice banner removed from both portals. |
+| `tests/test_signup.py` | 22 | The BRONNE mark appears exactly once per viewport, the sign-in and registration copy, the step indicator numbered from 01, and a full registration travelling from the form into the **Employee Signups** sheet with a zero-prefixed serial and a zero-prefixed mobile number. |
+| `tests/test_round8.py` | 36 | The three statements in the brand panel of both auth pages, English-only registration fields, the strict `01` + eleven-digit mobile rule, the step indicator moving to 02, an HR decision and its review note travelling back into the **Employee Signups** sheet, the serial numbering and its switch, and the measured contrast of every text tone. |
+| `tests/test_round9.py` | 33 | The brand-panel statements on the sign-in and registration pages with the bottom badge rows gone, the employee portal without a salary screen, a profile picture change that needs no permission, and every notice banner removed from both portals. |
+| `tests/test_round10.py` | 41 | The rotating-gradient-ring login hero and its measured geometry (92 px mark, the ring spin, the mark float), the transparent mark with no white tile, the circular ring, the single-line brand panel, the company name under the logo, one logo per viewport, the **Punch In → Clock In** duty order, the three-shift set with no split shift, the icon-only numbering switch inside the list card, and the roster draft, *Edit published roster* and individual-send actions. |
+| `tests/test_round11.py` | 20 | Casual Leave at 8 days and Sick Leave at 12 days with a single Weekly Off entry, the five leave types in the apply form, the required English detail for Unpaid Leave and Others, the dashboard leave rows, and the bell summary against the Notifications details page. |
+| `tests/test_round12.py` | 17 | The task reference reading as a short label instead of a raw sheet address, the pending-days column centred, HR issuing a one-time password reset code, and the employee setting a new password with it inside the 30-minute window. |
+| `tests/test_round13.py` | 15 | The visible **Reset password** action in Employee Management, the reset mail carrying the one-time setup link and its 30-minute window, the sign-in page without a self-service set-password step, and the service worker taking a new build over at once. |
+| `tests/test_round14.py` | 66 | The trimmed *Forgot Password* page pointing to HR with no walkthrough, the reset mail carrying the whole English instruction, and the one brand lockup on the sign-in, sign-up and password pages and in both portal sidebars, with the glyph floating and never turning. |
+| `tests/test_round15.py` | 84 | The old brand gone from every shipped file, the new demo password opening every account and the old one opening none, the shared week/month/custom filter and the employee search on all six HR modules, every CSV download matching the rows on screen, the Leave and Overtime **History** tabs, and the team roster cut back to eight days. |
+| `tests/test_mail_transport.py` | 5 | The three outbound mail routes of the Worker — SMTP first, the Cloudflare email binding next, the simulated log last — and a clean failure when the SMTP server cannot be reached. |
 
-All five suites report **zero console errors and zero page errors**, both against
+All thirteen suites report **zero console errors and zero page errors**, both against
 the local preview server and against the deployed site at
-`https://pdzryv5zrpkmb.space.mcode.io`.
+`https://nmrkz4bn2fl7o.space.mcode.io`.
 
 ```bash
 npm run build
 cd web && npx vite preview --port 4184 --host 127.0.0.1 &
-BRONEE_BASE_URL=http://127.0.0.1:4184 python3 tests/run_all.py
+BRONNE_BASE_URL=http://127.0.0.1:4184 python3 tests/run_all.py
 ```
 
 ### Sign-in and registration pages
 
 | Requirement | Implementation |
 |---|---|
-| The BRONEE mark appears once | The brand lockup is hidden below `lg`, where the header already carries the logo; the hero panel no longer repeats the monogram. Exactly one mark is visible in every viewport. |
+| The BRONNE mark appears once | The brand lockup is hidden below `lg`, where the header already carries the logo; the hero panel no longer repeats the monogram. Exactly one mark is visible in every viewport. The same lockup — the mark inside its rotating gradient ring — is used on the sign-up and password pages and in both portal sidebars, and only the ring spins while the glyph floats up and down. |
 | Sign-in subtext | "Use your registered email address and password." |
 | Sign-in email label | "Email" — the "Official Email" wording was removed from the sign-in form. |
-| Sign-in headline | "Empowering our team to connect, collaborate, and deliver excellence." with the subtext "Welcome back to BRONEE Limited Workspace." The previous hero headline and paragraph were removed. |
-| Registration headline | "We Connect. We Deliver. Every Single Day." with the subtext "Complete your registration to begin your journey with BRONEE and access your personalized employee workspace once approved." |
+| Sign-in headline | "Empowering our team to connect, collaborate, and deliver excellence." with the subtext "Welcome back to BRONNE Limited Workspace." The previous hero headline and paragraph were removed. |
+| Registration headline | "We Connect. We Deliver. Every Single Day." with the subtext "Complete your registration to begin your journey with BRONNE and access your personalized employee workspace once approved." |
 | Registration numbering | The step indicator is numbered from 01 — Your details, Verify email, Password, Done. |
 | Registration lands in Google Sheets | Every completed registration is written to the new **Employee Signups** tab of the Main HRMS spreadsheet, and is listed on the HR Sheets screen. The tab never receives a password, OTP or token. |
 | Numbers start with 0 | The sheet serial is zero-prefixed (`001`, `002`, …) and the mobile number is normalised to the local Bangladesh format — eleven digits beginning with 0, for example `01711223344`. Users may type `+8801711000016`, `8801711000016` or `1711000016`; the platform converts it before it is stored or written. |
@@ -142,6 +149,16 @@ BRONEE_BASE_URL=http://127.0.0.1:4184 python3 tests/run_all.py
 | Decision tracked in the sheet | An approval or a decline writes `Status`, `Review Note`, `Decided At` and `Decided By` back onto the same row of the **Employee Signups** tab, and the HR Sheets screen shows the note and the reviewer. |
 | Serial numbering with a switch | Every table carries an **S/N** column numbered `1. 2. 3.` and the lists outside the tables are numbered with a CSS counter. The **S/N** switch in the page header turns the numbering off and on for the whole site, and the choice is remembered. |
 | Higher text contrast | `--ink-soft`, `--ink-muted` and `--ink-faint` were darkened to 14.6:1, 7.6:1 and 5.4:1 against white; the semantic `ok`, `warn` and `bad` tones were darkened as well, and the borders were given a little more definition. The measured ratios are asserted by the test suite. |
+
+### The shared filter, the history tabs and the team roster
+
+| Requirement | Implementation |
+|---|---|
+| One filter bar for the six dated HR lists | Roster Management, Attendance Management, Attendance Review & Late Login, Break Records, Leave Management and Overtime Management all wear the same bar: **Period** — this week (Saturday to Friday), this month, a named month, or a custom from–to span — a search over the employee's name, ID, email or designation, and **Download CSV**. The file carries exactly the rows on screen and is named after the range it was taken from. |
+| Leave history | A **History** tab beside the pending queues: who applied, which leave, how many days, the period, when it was applied for, and when and by whom it was decided. |
+| Overtime history | The same **History** tab, with the shift read from the published roster, the overtime window and hours, the approved and the actual hours, and the applied and decided dates. |
+| Team roster for eight days | On the employee's roster page their own roster shows the next seven days and every earlier published day, and their team's roster is readable from yesterday to six days ahead — the server cuts any longer request back to eight days. Every published roster version now carries an entry for each of its days, so a week is never half empty. |
+| The new name everywhere | The company is written **BRONNE Limited** on screen, in the documents, in the package and Worker names, in the demo accounts (`@bronne`) and in the demo password (`Bronne@2026`). The old password no longer opens anything. |
 
 ### Defects found and fixed during verification
 

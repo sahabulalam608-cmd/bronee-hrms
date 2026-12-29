@@ -1,5 +1,5 @@
 /**
- * BRONEE HRMS — mobile number normalisation.
+ * BRONNE HRMS — mobile number normalisation.
  *
  * Every mobile number is stored and pushed to Google Sheets in the local
  * Bangladesh format: eleven digits that always start with 0

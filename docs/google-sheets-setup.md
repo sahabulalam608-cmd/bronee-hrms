@@ -1,4 +1,4 @@
-# Google Sheets setup for BRONEE HRMS
+# Google Sheets setup for BRONNE HRMS
 
 Two spreadsheets are involved. **D1 stays the primary database** — Sheets is a
 controlled integration layer for reporting and authorised admin entry.
@@ -29,9 +29,14 @@ Select the `Shift` column → Data → Data validation → List of items:
 Morning,Evening,Late Evening (LE),Off
 ```
 
-The platform writes the internal codes `MORNING`, `EVENING_E1`,
-`LATE_EVENING`, `OFF`. Either the friendly label or the code is accepted on
-read; the sheet dropdown is for HR's convenience when editing by hand.
+The platform writes the internal codes `MORNING`, `EVENING_E1`, `LATE_EVENING`
+and `OFF`. Either the friendly label or the code is accepted on read; the sheet
+dropdown is for HR's convenience when editing by hand.
+
+> The earlier shift set — *Evening E2* and *Split Shift* — was withdrawn. The sync
+> layer no longer writes those codes, so drop them from the dropdown too. An older
+> sheet that still carries them is read with those labels mapped to their closest
+> current shift; the platform never creates a split shift.
 
 ---
 
@@ -65,30 +70,6 @@ and a credential column is detected, the sync refuses the whole tab.
 
 ---
 
-## 2a. The profile photo drive — action required
-
-The profile photo of an employee is kept in a Google Drive folder, not in the
-browser and not in a public bucket. Only the Drive file id is stored in D1.
-When a new photo is uploaded the previous one is deleted from the drive, so the
-drive never keeps an old copy.
-
-The same service account is used as for the Sheets sync. It needs:
-
-1. The **Google Drive API** enabled for the project.
-2. The service account added as a **member of the Drive folder** with the
-   *Editor* role (or *Content manager*).
-3. The folder id as a Worker secret:
-
-   ```bash
-   cd worker
-   npx wrangler secret put GOOGLE_DRIVE_FOLDER_ID
-   ```
-
-Without the secret the upload answers `503 DRIVE_UNAVAILABLE` and the photo
-stays unchanged — every other part of the app keeps working.
-
----
-
 ## 3. The `HR_Users` tab — action required
 
 The live `HR_Users` tab currently reads:
@@ -98,8 +79,8 @@ The live `HR_Users` tab currently reads:
 | hr@bronneltd.com | admin123 |
 
 **This is a plaintext password in a spreadsheet.** It breaks the specification's own
-sensitive-data policy (§2: *a password, OTP, authentication token, API secret or any
-other sensitive credential must never be stored in Google Sheets*) and it means anyone
+sensitive-data policy (§2: *Password, OTP, Authentication Token, API Secret বা
+Sensitive Credentials কখনো Google Sheets-এ সংরক্ষণ করা যাবে না*) and it means anyone
 with read access to the sheet has HR's credentials.
 
 **Recommended actions**
@@ -121,13 +102,13 @@ Until the column is removed, the sheet row is skipped and a warning appears in
 
 1. Google Cloud Console → create/choose a project → **APIs & Services** → enable
    **Google Sheets API** and **Google Drive API**.
-2. **IAM & Admin** → **Service Accounts** → create one, e.g. `bronee-hrms-sync`.
+2. **IAM & Admin** → **Service Accounts** → create one, e.g. `bronne-hrms-sync`.
 3. Create a JSON key and store it safely:
    ```bash
    cat service-account.json | jq -c . | npx wrangler secret put GOOGLE_SERVICE_ACCOUNT
    ```
 4. Share **both** spreadsheets with the service account's email
-   (`bronee-hrms-sync@<project>.iam.gserviceaccount.com`) as a **Viewer** — or Editor if
+   (`bronne-hrms-sync@<project>.iam.gserviceaccount.com`) as a **Viewer** — or Editor if
    HR needs the sync to write back roster rows.
 5. The service account only needs Sheets/Drive scopes; no user token is ever stored.
 

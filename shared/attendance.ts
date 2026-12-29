@@ -1,5 +1,5 @@
 /**
- * BRONEE HRMS — attendance, shift and payroll calculation engine.
+ * BRONNE HRMS — attendance, shift and payroll calculation engine.
  *
  * This module is the single implementation of the rules in §6–§9 of the
  * specification. The Cloudflare Worker imports it directly, and the local
@@ -104,29 +104,29 @@ export interface ShiftSchedule {
 /** Resolve the concrete schedule of a shift on a given work date. */
 export function scheduleFor(shiftCode: ShiftCode, workDate: string): ShiftSchedule {
   const shift: ShiftSeed = SHIFT_BY_CODE[shiftCode];
-  const segment: ScheduledSegment = {
-    name: shift.workLocation === 'HOME' ? 'Home Segment' : 'Office Segment',
-    workLocation: shift.workLocation,
-    // The shift always starts on the work date. `endNextDay` only moves the
-    // end of the shift into the next calendar day.
-    start: bdInstant(workDate, shift.startMinutes),
-    end: bdInstant(workDate, shift.endMinutes, shift.endNextDay),
-    startMinutes: shift.startMinutes,
-    endMinutes: shift.endMinutes,
-    endNextDay: shift.endNextDay,
-  };
+  const segments: ScheduledSegment[] = [
+    {
+      name: shift.workLocation === 'HOME' ? 'Home Segment' : 'Office Segment',
+      workLocation: shift.workLocation,
+      start: bdInstant(workDate, shift.startMinutes, shift.endNextDay),
+      end: bdInstant(workDate, shift.endMinutes, shift.endNextDay),
+      startMinutes: shift.startMinutes,
+      endMinutes: shift.endMinutes,
+      endNextDay: shift.endNextDay,
+    },
+  ];
 
   return {
     shiftCode,
     shiftName: shift.name,
-    start: segment.start,
-    end: segment.end,
+    start: bdInstant(workDate, shift.startMinutes, shift.endNextDay),
+    end: bdInstant(workDate, shift.endMinutes, shift.endNextDay),
     startMinutes: shift.startMinutes,
     endMinutes: shift.endMinutes,
     endNextDay: shift.endNextDay,
     workLocation: shift.workLocation,
     officeVerification: shift.officeVerification,
-    segments: [segment],
+    segments,
   };
 }
 
@@ -154,12 +154,7 @@ export interface VerificationOutcome {
   /** ISO instant the working timer starts from, or null when it must not start. */
   workingStart: string | null;
   lateStatus: 'Not Late' | 'Pending Review' | 'Late';
-  attendanceStatus:
-    | 'Verified'
-    | 'Pending Review'
-    | 'Verification Failed'
-    | 'Pre-Clocked In'
-    | 'Awaiting Verification';
+  attendanceStatus: 'Verified' | 'Pending Review' | 'Verification Failed';
   withinWindow: boolean;
   message: string;
 }
@@ -175,54 +170,36 @@ export function distanceMetres(lat1: number, lng1: number, lat2: number, lng2: n
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 
-/* ------------------------------------------------------------------ *
- * Pre-clock-in (§6.2)
- * ------------------------------------------------------------------ */
+/** Office Wi-Fi public-IP match or GPS geofence match — either one is enough (§6.3). */
+export function evaluateVerification(input: VerificationInput): VerificationOutcome {
+  const { schedule, punchIn } = input;
 
-/** Minutes from `at` until the scheduled shift start — negative when past. */
-export function minutesUntilStart(schedule: ShiftSchedule, at: string): number {
-  return Math.round((Date.parse(schedule.start) - Date.parse(at)) / 60000);
-}
+  if (!schedule.officeVerification) {
+    // Work-from-home shift: no office verification gate.
+    const workingStart = punchIn <= schedule.start ? schedule.start : punchIn;
+    const late = punchIn > addMinutesIso(schedule.start, VERIFICATION.WINDOW_MINUTES);
+    return {
+      result: 'SUCCESS',
+      method: 'NONE',
+      workingStart,
+      lateStatus: late ? 'Late' : 'Not Late',
+      attendanceStatus: 'Verified',
+      withinWindow: true,
+      message: late
+        ? 'Clocked in after the shift start — recorded as late.'
+        : 'Clocked in on time. Work-from-home shift needs no office verification.',
+    };
+  }
 
-/**
- * The pre-clock-in window of §6.2: the employee may punch in 10 to 15
- * minutes before the scheduled shift start. The punch timestamp is stored,
- * no verification runs and the working timer does not start.
- */
-export function isPreClockInWindow(schedule: ShiftSchedule, at: string): boolean {
-  const minutes = minutesUntilStart(schedule, at);
-  return minutes >= VERIFICATION.PRE_CLOCK_IN_MIN && minutes <= VERIFICATION.PRE_CLOCK_IN_MAX;
-}
+  const withinWindow = punchIn <= addMinutesIso(schedule.start, VERIFICATION.WINDOW_MINUTES);
 
-/** A punch earlier than the pre-clock-in window is rejected. */
-export function isTooEarlyForPunchIn(schedule: ShiftSchedule, at: string): boolean {
-  return minutesUntilStart(schedule, at) > VERIFICATION.PRE_CLOCK_IN_MAX;
-}
+  let method: VerificationMethod = 'NONE';
+  let succeeded = false;
 
-/** The outcome of a punch taken before the scheduled shift start. */
-export function evaluatePreClockIn(schedule: ShiftSchedule, punchIn: string): VerificationOutcome {
-  const minutes = minutesUntilStart(schedule, punchIn);
-  return {
-    result: 'PENDING',
-    method: 'NONE',
-    workingStart: null,
-    lateStatus: 'Not Late',
-    attendanceStatus: 'Pre-Clocked In',
-    withinWindow: false,
-    message: `Pre-clock-in recorded ${minutes} minutes before the scheduled shift start. The system verifies the office network or the office location automatically when your shift starts.`,
-  };
-}
-
-/**
- * Office Wi-Fi public-IP match or GPS geofence match — either one is enough (§6.3).
- *
- * The office network is always tried first; GPS is only used when the public
- * IP does not match. The GPS fix must be inside the 50 metre geofence and its
- * accuracy radius has to be acceptable.
- */
-export function matchOfficeVerification(input: VerificationInput): VerificationMethod | null {
-  if (input.officeIpMatched) return 'OFFICE_IP';
-  if (
+  if (input.officeIpMatched) {
+    method = 'OFFICE_IP';
+    succeeded = true;
+  } else if (
     input.gpsLat != null &&
     input.gpsLng != null &&
     input.officeLat != null &&
@@ -231,87 +208,41 @@ export function matchOfficeVerification(input: VerificationInput): VerificationM
     input.gpsAccuracy <= VERIFICATION.MAX_GPS_ACCURACY_M
   ) {
     const distance = distanceMetres(input.gpsLat, input.gpsLng, input.officeLat, input.officeLng);
-    if (distance <= VERIFICATION.GEOFENCE_RADIUS_M) return 'GPS';
-  }
-  return null;
-}
-
-/**
- * Full verification decision (§6.3 – §6.5).
- *
- * `punchIn` is the stored punch timestamp, `verifiedAt` is the moment the
- * verification attempt completed. The working timer is counted from the
- * scheduled shift start — never from the punch and never from the moment the
- * verification finished.
- */
-export function evaluateVerification(input: VerificationInput): VerificationOutcome {
-  const { schedule, punchIn, verifiedAt } = input;
-  const windowEnd = addMinutesIso(schedule.start, VERIFICATION.WINDOW_MINUTES);
-  const verifiedMs = Date.parse(verifiedAt);
-  const windowEndMs = Date.parse(windowEnd);
-
-  if (!schedule.officeVerification) {
-    // Work-from-home shift: no office verification gate (§6.7).
-    const workingStart = punchIn <= schedule.start ? schedule.start : punchIn;
-    const late = verifiedMs > windowEndMs;
-    return {
-      result: 'SUCCESS',
-      method: 'NONE',
-      workingStart,
-      lateStatus: late ? 'Late' : 'Not Late',
-      attendanceStatus: 'Verified',
-      withinWindow: verifiedMs <= windowEndMs,
-      message: late
-        ? 'Clocked in after the shift start — recorded as late.'
-        : 'Clocked in on time. Work-from-home shift needs no office verification.',
-    };
-  }
-
-  const matched = matchOfficeVerification(input);
-
-  if (!matched) {
-    // The verification window is still open — the system keeps checking and
-    // only closes the record once the first minute of the shift has passed.
-    if (verifiedMs < windowEndMs) {
-      return {
-        result: 'PENDING',
-        method: 'NONE',
-        workingStart: null,
-        lateStatus: 'Not Late',
-        attendanceStatus: 'Awaiting Verification',
-        withinWindow: true,
-        message:
-          'Office verification has not succeeded yet. The system keeps checking the office network and the office location until the end of the first minute of the shift.',
-      };
+    if (distance <= VERIFICATION.GEOFENCE_RADIUS_M) {
+      method = 'GPS';
+      succeeded = true;
     }
+  }
+
+  if (!succeeded) {
     return {
       result: 'FAILED',
       method: 'NONE',
       workingStart: null,
       lateStatus: 'Pending Review',
       attendanceStatus: 'Verification Failed',
-      withinWindow: false,
+      withinWindow,
       message:
         'Office verification failed. The working timer stays stopped until an HR review or exception approval.',
     };
   }
 
-  if (verifiedMs <= windowEndMs) {
+  if (withinWindow) {
     return {
       result: 'SUCCESS',
-      method: matched,
+      method,
       workingStart: schedule.start,
       lateStatus: 'Not Late',
       attendanceStatus: 'Verified',
       withinWindow: true,
-      message: `Verified via ${matched === 'OFFICE_IP' ? 'office network' : 'office GPS'}. Working time counted from the scheduled shift start.`,
+      message: `Verified via ${method === 'OFFICE_IP' ? 'office network' : 'office GPS'}. Working time counted from the scheduled shift start.`,
     };
   }
 
   // Verified after the window — HR must review before the timer may start.
   return {
     result: 'SUCCESS',
-    method: matched,
+    method,
     workingStart: null,
     lateStatus: 'Pending Review',
     attendanceStatus: 'Pending Review',
@@ -331,10 +262,8 @@ export interface WorkingSlice {
 }
 
 /**
- * Total working seconds of one or more work slices.
- *
- * The break time is tracked on its own, so it is not subtracted here — the
- * working counter keeps running while the employee is on a break.
+ * Total working seconds, excluding every break slice.
+ * Break time is never counted as working time (§7).
  */
 export function totalWorkingSeconds(slices: WorkingSlice[], breaks: WorkingSlice[]): number {
   const merged = [...slices].sort((a, b) => a.start.localeCompare(b.start));
@@ -358,43 +287,6 @@ export function totalWorkingSeconds(slices: WorkingSlice[], breaks: WorkingSlice
 /** Add minutes to an ISO instant. */
 export function addMinutesIso(iso: string, minutes: number): string {
   return new Date(new Date(iso).getTime() + minutes * 60000).toISOString();
-}
-
-/* ------------------------------------------------------------------ *
- * Automatic clock out (§6.8)
- * ------------------------------------------------------------------ */
-
-export interface ClosedSession {
-  /** ISO instant the working timer started. */
-  workingStart: string;
-  /** ISO instant the session is closed at. */
-  clockOut: string;
-  /** Every break slice of the day. */
-  breaks: WorkingSlice[];
-}
-
-export interface ClosedSessionResult {
-  totalWorkingSeconds: number;
-  breakSeconds: number;
-}
-
-/**
- * Working seconds of a closed session.
- *
- * The break time is tracked on its own — the working counter keeps running
- * while the employee is on a break, so the break is never subtracted here.
- * The same helper closes a manual clock out and the automatic clock out at
- * the scheduled shift end.
- */
-export function computeClosedSession(input: ClosedSession): ClosedSessionResult {
-  const breakSeconds = input.breaks.reduce((sum, b) => sum + secondsBetween(b.start, b.end), 0);
-  const totalWorkingSeconds = Math.max(0, secondsBetween(input.workingStart, input.clockOut));
-  return { totalWorkingSeconds, breakSeconds };
-}
-
-/** Whole minutes between two instants — used for the overtime session. */
-export function minutesBetweenInstants(from: string, to: string): number {
-  return Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 60000));
 }
 
 /* ------------------------------------------------------------------ *

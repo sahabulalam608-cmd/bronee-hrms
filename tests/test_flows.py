@@ -1,11 +1,10 @@
-"""BRONEE HRMS — functional flow test.
+"""BRONNE HRMS — functional flow test.
 
 Exercises the business flows end to end in a real browser, not just rendering:
 clock-in, break, leave application, HR approval, roster publish, payroll
-publish, CSV export and the employee signup + OTP path.
+publish, CSV export and the employee signup path.
 """
 
-import datetime
 import re
 import os
 import sys
@@ -15,9 +14,7 @@ from playwright.sync_api import sync_playwright
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _browser import find_chromium  # noqa: E402
 
-BASE = os.environ.get("BRONEE_BASE_URL", "http://127.0.0.1:4185")
-# 18:00:30 Bangladesh time — inside the one-minute verification window.
-SHIFT_START = datetime.datetime(2026, 11, 15, 12, 0, 30, tzinfo=datetime.timezone.utc)
+BASE = os.environ.get("BRONNE_BASE_URL", "http://127.0.0.1:4185")
 OUT = str(Path(__file__).resolve().parent / "screenshots")
 CHROME = find_chromium()
 
@@ -34,7 +31,7 @@ def sign_in(page, email: str) -> None:
     page.goto(f"{BASE}/login", wait_until="networkidle")
     page.wait_for_timeout(600)
     page.fill('input[type="email"]', email)
-    page.fill('input[type="password"]', "Bronee@2026")
+    page.fill('input[type="password"]', "Bronne@2026")
     page.click('button:has-text("Login")')
     page.wait_for_timeout(1800)
 
@@ -60,19 +57,21 @@ def run() -> int:
             ignore_https_errors=True, viewport={"width": 1440, "height": 960}
         )
         page = context.new_page()
-        page.clock.set_system_time(SHIFT_START)
         errors: list[str] = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
 
         # ============ EMPLOYEE FLOWS ============
-        sign_in(page, "rafiq.bronee@gmail.com")
+        sign_in(page, "rafiq.bronne@gmail.com")
         record("employee signs in", "/employee/" in page.url, page.url)
 
         # --- clock in ---
         page.goto(f"{BASE}/employee/attendance", wait_until="networkidle")
         page.wait_for_timeout(900)
-        page.locator('button:has-text("Clock in")').first.click()
+        # The duty starts with a Punch In; the Clock In follows it.
+        page.locator('button:has-text("Punch In")').first.click()
+        page.wait_for_timeout(1600)
+        page.locator('button:has-text("Clock In")').first.click()
         page.wait_for_timeout(1400)
         message = toast_text(page)
         record(
@@ -219,7 +218,7 @@ def run() -> int:
             record("HR pulls records from Google Sheets", "sync" in message.lower(), message[:160])
         page.screenshot(path=f"{OUT}/flow-08-sheets.png", full_page=True)
 
-        # ============ SIGNUP + OTP ============
+        # ============ SIGNUP ============
         page.goto(f"{BASE}/signup", wait_until="networkidle")
         page.wait_for_timeout(1000)
         record("signup page renders", page.locator("h1").count() > 0)

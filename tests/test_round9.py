@@ -1,4 +1,4 @@
-"""BRONEE HRMS — the third round of presentation requirements.
+"""BRONNE HRMS — the third round of presentation requirements.
 
 Covers the four items in this round:
 
@@ -20,7 +20,7 @@ from playwright.sync_api import sync_playwright
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _browser import find_chromium  # noqa: E402
 
-BASE = os.environ.get("BRONEE_BASE_URL", "http://127.0.0.1:4190")
+BASE = os.environ.get("BRONNE_BASE_URL", "http://127.0.0.1:4190")
 OUT = str(Path(__file__).resolve().parent / "screenshots")
 CHROME = find_chromium()
 
@@ -37,7 +37,7 @@ def sign_in(page, email: str) -> None:
     page.goto(f"{BASE}/login", wait_until="networkidle")
     page.wait_for_timeout(700)
     page.fill('input[name="email"]', email)
-    page.fill('input[name="password"]', "Bronee@2026")
+    page.fill('input[name="password"]', "Bronne@2026")
     page.click('button[type="submit"]')
     page.wait_for_timeout(2200)
 
@@ -59,9 +59,11 @@ def run() -> int:
         page.goto(f"{BASE}/login", wait_until="networkidle")
         page.wait_for_timeout(900)
         body = page.inner_text("body")
-        record("login: 'Smart workspace' is in the brand panel", "Smart workspace" in body)
-        record("login: 'Efficiency' is in the brand panel", "Efficiency" in body)
-        record("login: 'Growth' is in the brand panel", "Growth" in body)
+        # Only the headline line of each statement is shown now.
+        record("login: 'WORKSPACE' is in the brand panel", "WORKSPACE" in body)
+        record("login: 'EFFICIENCY' is in the brand panel", "EFFICIENCY" in body)
+        record("login: 'GROWTH' is in the brand panel", "GROWTH" in body)
+        record("login: the second line of the statements is gone", "Smart workspace" not in body)
         record(
             "login: the old 'Wi-Fi + GPS' statement is gone",
             "Wi-Fi + GPS" not in body,
@@ -80,9 +82,9 @@ def run() -> int:
         page.goto(f"{BASE}/signup", wait_until="networkidle")
         page.wait_for_timeout(900)
         body = page.inner_text("body")
-        record("signup: 'Connect' is in the brand panel", "Connect" in body)
-        record("signup: 'Collaborate' is in the brand panel", "Collaborate" in body)
-        record("signup: 'Deliver' is in the brand panel", "Deliver" in body)
+        record("signup: 'CONNECT' is in the brand panel", "CONNECT" in body)
+        record("signup: 'COLLABORATE' is in the brand panel", "COLLABORATE" in body)
+        record("signup: 'DELIVER' is in the brand panel", "DELIVER" in body)
         record(
             "signup: the old 'Wi-Fi + GPS' statement is gone",
             "Wi-Fi + GPS" not in body,

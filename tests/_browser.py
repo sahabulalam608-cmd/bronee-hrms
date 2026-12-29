@@ -1,4 +1,4 @@
-"""Shared Chromium launcher for the BRONEE HRMS browser tests.
+"""Shared Chromium launcher for the BRONNE HRMS browser tests.
 
 Playwright's bundled headless shell is not always present, so fall back to the
 full Chromium build that ships with the Playwright cache.

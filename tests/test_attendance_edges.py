@@ -1,4 +1,4 @@
-"""BRONEE HRMS — attendance verification edge cases.
+"""BRONNE HRMS — attendance verification edge cases.
 
 The spec fixes two behaviours around the verification window (the first minute
 after the scheduled shift start):
@@ -22,14 +22,14 @@ from playwright.sync_api import sync_playwright
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _browser import find_chromium  # noqa: E402
 
-BASE = os.environ.get("BRONEE_BASE_URL", "http://127.0.0.1:4186")
+BASE = os.environ.get("BRONNE_BASE_URL", "http://127.0.0.1:4186")
 OUT = str(Path(__file__).resolve().parent / "screenshots")
 CHROME = find_chromium()
 
 # 14:00:30 Bangladesh time — inside the one-minute verification window.
-INSIDE_WINDOW = datetime.datetime(2026, 11, 13, 8, 0, 30, tzinfo=datetime.timezone.utc)
+INSIDE_WINDOW = datetime.datetime(2026, 11, 13, 8, 0, 30)
 # 14:05:00 Bangladesh time — after the window.
-AFTER_WINDOW = datetime.datetime(2026, 11, 13, 8, 5, 0, tzinfo=datetime.timezone.utc)
+AFTER_WINDOW = datetime.datetime(2026, 11, 13, 8, 5, 0)
 
 EMPLOYEE = "ismailhossainm712@gmail.com"
 HR = "hr@bronneltd.com"
@@ -47,7 +47,7 @@ def sign_in(page, email: str) -> None:
     page.goto(f"{BASE}/login", wait_until="networkidle")
     page.wait_for_timeout(700)
     page.fill('input[type="email"]', email)
-    page.fill('input[type="password"]', "Bronee@2026")
+    page.fill('input[type="password"]', "Bronne@2026")
     page.click('button:has-text("Login")')
     page.wait_for_timeout(2000)
 
@@ -76,7 +76,7 @@ def run() -> int:
             ignore_https_errors=True, viewport={"width": 1440, "height": 960}
         )
         page = ctx.new_page()
-        page.clock.set_system_time(INSIDE_WINDOW)
+        page.clock.install(time=INSIDE_WINDOW)
         errors: list[str] = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
@@ -84,7 +84,10 @@ def run() -> int:
         sign_in(page, EMPLOYEE)
         page.goto(f"{BASE}/employee/attendance", wait_until="networkidle")
         page.wait_for_timeout(1200)
-        page.locator('button:has-text("Clock in")').first.click()
+        # The duty starts with a Punch In; the Clock In follows it.
+        page.locator('button:has-text("Punch In")').first.click()
+        page.wait_for_timeout(1600)
+        page.locator('button:has-text("Clock In")').first.click()
         page.wait_for_timeout(1800)
         message = toast_text(page)
         record(
@@ -115,14 +118,17 @@ def run() -> int:
             ignore_https_errors=True, viewport={"width": 1440, "height": 960}
         )
         page = ctx.new_page()
-        page.clock.set_system_time(AFTER_WINDOW)
+        page.clock.install(time=AFTER_WINDOW)
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
 
         sign_in(page, EMPLOYEE)
         page.goto(f"{BASE}/employee/attendance", wait_until="networkidle")
         page.wait_for_timeout(1200)
-        page.locator('button:has-text("Clock in")').first.click()
+        # The duty starts with a Punch In; the Clock In follows it.
+        page.locator('button:has-text("Punch In")').first.click()
+        page.wait_for_timeout(1600)
+        page.locator('button:has-text("Clock In")').first.click()
         page.wait_for_timeout(1800)
         message = toast_text(page)
         record(

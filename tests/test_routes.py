@@ -1,4 +1,4 @@
-"""BRONEE HRMS — runtime smoke test.
+"""BRONNE HRMS — runtime smoke test.
 
 Walks both portals in a real browser: sign-in, every module route, session
 persistence across reloads, console errors and screenshots.
@@ -16,7 +16,7 @@ from playwright.sync_api import sync_playwright
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _browser import find_chromium  # noqa: E402
 
-BASE = os.environ.get("BRONEE_BASE_URL", "http://127.0.0.1:4184")
+BASE = os.environ.get("BRONNE_BASE_URL", "http://127.0.0.1:4184")
 OUT = str(Path(__file__).resolve().parent / "screenshots")
 CHROME = find_chromium()
 
@@ -68,10 +68,16 @@ def check_route(page, route: str, label: str) -> bool:
     """Route must render the module, not the sign-in screen."""
     before = len(errors)
     page.goto(f"{BASE}{route}", wait_until="networkidle")
-    page.wait_for_timeout(600)
     on_route = page.url.rstrip("/").endswith(route)
     heading = page.locator("h1").first
-    text = heading.inner_text().strip() if heading.count() else ""
+    text = ""
+    # The heading can still be empty a moment after the network settles, so
+    # give the module a few seconds to draw its title before judging it.
+    for _ in range(20):
+        page.wait_for_timeout(250)
+        text = heading.inner_text().strip() if heading.count() else ""
+        if text:
+            break
     signed_out = "sign in" in text.lower() or page.locator('input[type="password"]').count() > 0
     clean = len(errors) == before
     ok = on_route and bool(text) and not signed_out and clean
@@ -102,22 +108,31 @@ def run() -> int:
         page.goto(f"{BASE}/login", wait_until="networkidle")
         page.wait_for_timeout(700)
 
-        marks = page.locator('img[alt="BRONEE"]')
+        # The sign-in card opens with the rotating-ring logo hero, so the mark
+        # sits above the company name.
+        hero = page.locator(".login-hero")
+        marks = page.locator('img[alt="BRONNE"]')
         visible_marks = [marks.nth(i) for i in range(marks.count()) if marks.nth(i).is_visible()]
-        company = page.locator('p:has-text("BRONEE LTD")').first
+        company = page.locator('p:visible:has-text("BRONNE LTD")').first
         ok = False
         if visible_marks and company.count() and company.is_visible():
             mark_box = visible_marks[0].bounding_box()
             name_box = company.bounding_box()
             ok = bool(mark_box and name_box and mark_box["y"] < name_box["y"])
-        record("login: BRONEE mark sits above the company name", ok)
-        record("login: 'New employee of BRONEE?' prompt", bool(page.locator("text=New employee of BRONEE?").count()))
+        record("login: BRONNE mark sits above the company name", ok)
+        record("login: the rotating-ring logo hero is present", hero.count() == 1)
+        record(
+            "login: the hero ring is drawn around the mark",
+            hero.count() == 1 and hero.locator(".login-hero-ring").count() == 1
+            and hero.locator(".login-hero-mark").count() == 1,
+        )
+        record("login: 'New employee of BRONNE?' prompt", bool(page.locator("text=New employee of BRONNE?").count()))
         record("login: 'Create your employee account' link", bool(page.locator("text=Create your employee account").count()))
         page.screenshot(path=f"{OUT}/01-login.png", full_page=True)
 
         # ---------------- HR portal ----------------
         page.fill('input[type="email"]', "hr@bronneltd.com")
-        page.fill('input[type="password"]', "Bronee@2026")
+        page.fill('input[type="password"]', "Bronne@2026")
         page.click('button:has-text("Login")')
         page.wait_for_url("**/hr/**", timeout=15000)
         page.wait_for_timeout(1200)
@@ -148,7 +163,7 @@ def run() -> int:
 
         # ---------------- Employee portal ----------------
         page.fill('input[type="email"]', "ismailhossainm712@gmail.com")
-        page.fill('input[type="password"]', "Bronee@2026")
+        page.fill('input[type="password"]', "Bronne@2026")
         page.click('button:has-text("Login")')
         page.wait_for_url("**/employee/**", timeout=15000)
         page.wait_for_timeout(1200)
@@ -175,7 +190,7 @@ def run() -> int:
         mobile.wait_for_timeout(700)
         mobile.screenshot(path=f"{OUT}/mobile-login.png", full_page=True)
         mobile.fill('input[type="email"]', "hr@bronneltd.com")
-        mobile.fill('input[type="password"]', "Bronee@2026")
+        mobile.fill('input[type="password"]', "Bronne@2026")
         mobile.click('button:has-text("Login")')
         mobile.wait_for_url("**/hr/**", timeout=15000)
         mobile.wait_for_timeout(1500)

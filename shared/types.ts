@@ -1,5 +1,5 @@
 /**
- * BRONEE HRMS — shared entity and API payload types.
+ * BRONNE HRMS — shared entity and API payload types.
  * Used by the web app (local adapter + http adapter) and the Cloudflare Worker.
  */
 
@@ -98,11 +98,17 @@ export interface AttendanceRecord {
   employeeName: string;
   employeeCode: string;
   departmentName: string;
+  /** The employee information the search box reads. */
+  email?: string | null;
+  designation?: string | null;
   shiftCode: ShiftCode;
   shiftName: string;
   workDate: string;
   scheduledStart: string | null;
+  /** The Punch In timestamp — recorded before the working timer starts. */
   punchIn: string | null;
+  /** True once the employee has punched in but not yet clocked in. */
+  punchedIn: boolean;
   actualWorkingStart: string | null;
   verificationCompletedAt: string | null;
   verificationMethod: VerificationMethod;
@@ -112,8 +118,6 @@ export interface AttendanceRecord {
   gpsAccuracy: number | null;
   officeIpMatch: boolean | null;
   clockOut: string | null;
-  /** When the approved overtime session started (§6.8). */
-  overtimeStartedAt?: string | null;
   totalWorkingSeconds: number;
   attendanceStatus: AttendanceStatus;
   lateStatus: LateStatus;
@@ -137,6 +141,11 @@ export interface BreakRecord {
   id: string;
   employeeId: string;
   employeeName: string;
+  /** The employee information the search box reads. */
+  employeeCode?: string | null;
+  departmentName?: string | null;
+  email?: string | null;
+  designation?: string | null;
   workDate: string;
   startAt: string;
   endAt: string | null;
@@ -158,6 +167,32 @@ export interface RosterEntry {
   shiftName: string;
   offDay: boolean;
   changed: boolean;
+}
+
+/**
+ * The team roster an employee may read — their own department, and never
+ * more than eight days at a time.
+ */
+export interface TeamRosterPayload {
+  /** First day of the window the server allowed. */
+  from: string;
+  /** Last day of the window the server allowed. */
+  to: string;
+  /** The employee the window belongs to. */
+  employeeName: string;
+  /** The team the window belongs to. */
+  departmentName: string;
+  days: {
+    date: string;
+    entries: {
+      employeeId: string;
+      employeeName: string;
+      employeeCode: string;
+      shiftCode: string;
+      shiftName: string;
+      departmentName: string;
+    }[];
+  }[];
 }
 
 export interface RosterSummary {
@@ -232,6 +267,47 @@ export interface LeaveApplication {
   approvedAt: string | null;
   decidedBy: string | null;
   isRosterChangeRequest: boolean;
+}
+
+/**
+ * A tracked leave row — Weekly Off, Sick Leave or Casual Leave.
+ */
+export interface LeaveBalance {
+  type: string;
+  /** Allowance in days; `null` when the type carries no allowance. */
+  entitlement: number | null;
+  /** Days already taken (approved applications). */
+  used: number;
+  /** Days still available; `null` when the type carries no allowance. */
+  remaining: number | null;
+}
+
+/**
+ * An Unpaid / Others application — no limit, whatever is taken is what shows.
+ */
+export interface LeaveTaken {
+  type: string;
+  days: number;
+  /** The detail the employee wrote — English only. */
+  reason: string;
+  fromDate: string | null;
+  toDate: string | null;
+  status: ApprovalStatus;
+}
+
+/**
+ * A one-time password reset ticket issued by HR. The employee sets a new
+ * password with the code, and only inside the 30-minute window.
+ */
+export interface PasswordResetTicket {
+  /** The account the ticket belongs to. */
+  email: string;
+  /** The one-time code the employee uses. */
+  code: string;
+  /** When the code stops working (ISO timestamp). */
+  expiresAt: string;
+  /** The link the employee opens — it is carried by the mail as well. */
+  link: string;
 }
 
 export interface OvertimeRequest {
@@ -415,6 +491,8 @@ export interface EmployeeDashboard {
     scheduledStart: string | null;
     scheduledEnd: string | null;
     punchIn: string | null;
+    /** True once the employee has punched in but not yet clocked in. */
+    punchedIn: boolean;
     clockOut: string | null;
     workingStart: string | null;
     working: boolean;
@@ -447,9 +525,14 @@ export interface EmployeeDashboard {
     lastBreakStart: string | null;
     lastBreakEnd: string | null;
   };
+  leave: {
+    /** The tracked rows: Weekly Off, Sick Leave and Casual Leave. */
+    balances: LeaveBalance[];
+    /** Every Unpaid / Others application — taken or applied for. */
+    taken: LeaveTaken[];
+  };
   quickAccess: {
     pendingTasks: number;
-    leaveBalance: number;
     upcomingDeadlines: { taskId: string; name: string; dueDate: string }[];
     unreadNotifications: number;
     unreadRosterUpdates: number;
@@ -496,18 +579,21 @@ export interface ApiError {
   field?: string;
 }
 
-export interface OtpChallenge {
-  email: string;
-  expiresAt: string;
-  /** Only populated in local/demo mode so the flow is testable without a mailbox. */
-  devCode?: string;
-}
-
 export interface ClockInResult {
   record: AttendanceRecord;
   verification: VerificationResult;
   method: VerificationMethod;
   message: string;
+}
+
+/** The Punch In step — the timestamp is kept, the working timer stays stopped. */
+export interface PunchInResult {
+  record: AttendanceRecord;
+  message: string;
+  /** The scheduled shift start, shown to the employee. */
+  scheduledStart: string | null;
+  /** Minutes until the scheduled shift starts; negative once it has started. */
+  minutesToStart: number;
 }
 
 export interface BulkResult {

@@ -1,4 +1,4 @@
-"""BRONEE HRMS — the second round of presentation and behaviour requirements.
+"""BRONNE HRMS — the second round of presentation and behaviour requirements.
 
 Covers the eight items in this round:
 
@@ -21,7 +21,7 @@ from playwright.sync_api import sync_playwright
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _browser import find_chromium  # noqa: E402
 
-BASE = os.environ.get("BRONEE_BASE_URL", "http://127.0.0.1:4190")
+BASE = os.environ.get("BRONNE_BASE_URL", "http://127.0.0.1:4190")
 OUT = str(Path(__file__).resolve().parent / "screenshots")
 CHROME = find_chromium()
 
@@ -46,26 +46,21 @@ def sign_in(page, email: str, password: str) -> None:
 def register(page, full_name: str, mobile: str, employee_id: str, email: str) -> bool:
     page.goto(f"{BASE}/signup", wait_until="networkidle")
     page.wait_for_timeout(800)
-    page.locator('input[placeholder="e.g. Md Ismail Hossain"]').fill(full_name)
+    page.locator('input[name="fullName"]').fill(full_name)
     page.locator('input[placeholder="01XXXXXXXXX"]').fill(mobile)
-    page.locator('input[placeholder="e.g. BRN-017"]').fill(employee_id)
-    page.locator('input[placeholder="e.g. Customer Relationship Officer"]').fill("Support Executive")
+    page.locator('input[name="employeeId"]').fill(employee_id)
+    page.locator('input[name="designation"]').fill("Support Executive")
     page.locator('input[type="email"]').fill(email)
     page.locator("select").first.select_option(label="Digital Marketing")
     page.locator('input[type="date"]').fill("2026-11-16")
     page.click('button:has-text("Continue")')
     page.wait_for_timeout(1600)
 
-    code_input = page.locator('input[inputmode="numeric"]')
-    if code_input.count():
-        code_input.fill(page.locator(".font-mono.font-semibold").first.inner_text().strip())
-        page.click('button:has-text("Verify code")')
-        page.wait_for_timeout(1600)
     if not page.locator('input[type="password"]').count():
         return False
     passwords = page.locator('input[type="password"]')
-    passwords.nth(0).fill("Bronee@2026")
-    passwords.nth(1).fill("Bronee@2026")
+    passwords.nth(0).fill("Bronne@2026")
+    passwords.nth(1).fill("Bronne@2026")
     page.click('button:has-text("Submit registration")')
     page.wait_for_timeout(2000)
     return page.locator("text=Registration submitted").count() > 0
@@ -88,8 +83,13 @@ def run() -> int:
         page.goto(f"{BASE}/login", wait_until="networkidle")
         page.wait_for_timeout(800)
         body = page.inner_text("body").lower()
-        for badge in ("smart workspace", "efficiency", "growth"):
+        # Only the headline line of each statement is shown.
+        for badge in ("workspace", "efficiency", "growth"):
             record(f"login: the '{badge}' statement is shown", badge in body)
+        record(
+            "login: the second line of the statements is gone",
+            "smart workspace" not in body,
+        )
         record(
             "login: the old verification, payroll and access statements are gone",
             "wi-fi + gps" not in body and "approved only" not in body and "role-based" not in body,
@@ -106,7 +106,7 @@ def run() -> int:
         # ---------------- 3: English only ----------------
         name = page.locator('input[name="fullName"]')
         name.fill("Karim")
-        name.type("カナ", delay=40)
+        name.type("করিম", delay=40)
         value = name.input_value()
         record(
             "signup: characters outside the Latin script are not taken",
@@ -150,7 +150,7 @@ def run() -> int:
 
         # ---------------- 5: the step indicator ----------------
         steps = page.locator('ol[aria-label="Registration progress"] li')
-        record("signup: the step indicator has four steps", steps.count() == 4, f"count={steps.count()}")
+        record("signup: the step indicator has three steps", steps.count() == 3, f"count={steps.count()}")
         current = page.locator('ol[aria-label="Registration progress"] [aria-current="step"]')
         record("signup: step 01 is the active one", current.count() == 1 and "01" in current.inner_text(), current.inner_text() if current.count() else "none")
         page.screenshot(path=f"{OUT}/round8-03-stepper-01.png")
@@ -160,7 +160,7 @@ def run() -> int:
         mobile.fill("01711000016")
         page.locator('input[name="employeeId"]').fill("BRN-777")
         page.locator('input[name="designation"]').fill("Support Executive")
-        page.locator('input[type="email"]').fill("karim.round8@bronee.com")
+        page.locator('input[type="email"]').fill("karim.round8@bronne.com")
         page.locator("select").first.select_option(label="Digital Marketing")
         page.locator('input[type="date"]').fill("2026-11-16")
         page.click('button:has-text("Continue")')
@@ -174,15 +174,10 @@ def run() -> int:
         page.screenshot(path=f"{OUT}/round8-04-stepper-02.png")
 
         # finish the registration so the application reaches the HR queue
-        code_input = page.locator('input[inputmode="numeric"]')
-        if code_input.count():
-            code_input.fill(page.locator(".font-mono.font-semibold").first.inner_text().strip())
-            page.click('button:has-text("Verify code")')
-            page.wait_for_timeout(1400)
         if page.locator('input[type="password"]').count():
             passwords = page.locator('input[type="password"]')
-            passwords.nth(0).fill("Bronee@2026")
-            passwords.nth(1).fill("Bronee@2026")
+            passwords.nth(0).fill("Bronne@2026")
+            passwords.nth(1).fill("Bronne@2026")
             page.click('button:has-text("Submit registration")')
             page.wait_for_timeout(2000)
         record(
@@ -194,7 +189,7 @@ def run() -> int:
         page.goto(f"{BASE}/login", wait_until="networkidle")
         page.wait_for_timeout(700)
         page.fill('input[name="email"]', "hr@bronneltd.com")
-        page.fill('input[name="password"]', "Bronee@2026")
+        page.fill('input[name="password"]', "Bronne@2026")
         page.click('button[type="submit"]')
         page.wait_for_timeout(2200)
 
@@ -244,12 +239,41 @@ def run() -> int:
         first_row = page.locator("table tbody tr").first.inner_text()
         record("lists: the first row is numbered 1.", "1." in first_row, first_row[:40])
 
+        # The switch is icon only and lives directly inside the list card.
         toggle = page.locator('button[role="switch"]')
-        record("lists: the numbering switch is there", toggle.count() >= 1)
+        toggle_count = toggle.count()
+        record("lists: the numbering switch is there", toggle_count >= 1, f"{toggle_count} switch(es)")
+        names = [
+            toggle.nth(i).get_attribute("aria-label") or ""
+            for i in range(toggle_count)
+        ]
         record(
-            "lists: the numbering switch shows an icon only",
-            toggle.count() > 0 and toggle.first.inner_text().strip() == "",
-            toggle.first.inner_text().strip()[:40] if toggle.count() else "",
+            "lists: the switch is labelled for serial numbers",
+            any("serial number" in n.lower() for n in names),
+            str(names),
+        )
+        record(
+            "lists: the switch shows no S/N text",
+            all((toggle.nth(i).inner_text() or "").strip() == "" for i in range(toggle_count)),
+            str([toggle.nth(i).inner_text() for i in range(toggle_count)]),
+        )
+        placement = page.evaluate(
+            """() => {
+              const sw = document.querySelector('button[role="switch"]');
+              if (!sw) return { in_card: false, in_page_header: true };
+              const title = document.querySelector('h1.page-title');
+              let in_page_header = false;
+              if (title) {
+                const holder = title.closest('div.mb-5') || title.parentElement;
+                in_page_header = holder ? holder.contains(sw) : false;
+              }
+              return { in_card: !!sw.closest('section.card'), in_page_header };
+            }"""
+        )
+        record(
+            "lists: the switch sits inside the list card, not the page header",
+            placement["in_card"] and not placement["in_page_header"],
+            str(placement),
         )
         toggle.first.click()
         page.wait_for_timeout(500)

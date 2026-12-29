@@ -1,5 +1,5 @@
 /**
- * BRONEE HRMS — shared domain constants.
+ * BRONNE HRMS — shared domain constants.
  * Single source of truth for shifts, departments, policy tables and status vocabularies.
  * Imported by the web app, the Cloudflare Worker and the local demo adapter.
  */
@@ -69,23 +69,20 @@ export interface ShiftSeed {
   endMinutes: number;
   endNextDay: boolean;
   workLocation: 'OFFICE' | 'HOME';
-  /** Human readable window, e.g. `9:20 AM - 6:00 PM`. */
-  timeLabel: string;
   officeVerification: boolean;
   accent: string;
 }
 
+export interface ShiftSegmentSeed {
+  name: string;
+  workLocation: 'OFFICE' | 'HOME';
+  startMinutes: number;
+  endMinutes: number;
+  endNextDay: boolean;
+}
+
 const h = (hour: number, minute = 0) => hour * 60 + minute;
 
-/**
- * The three live shifts (§6.1).
- *
- *   Morning Shift (Office)          9:20 AM - 6:00 PM   office verification required
- *   Evening Shift (Office)          2:00 PM - 9:00 PM   office verification required
- *   Late Evening Shift (Work From Home) 6:00 PM - 1:00 AM (next day)  no office verification
- *
- * The split shift (office + home) has been removed.
- */
 export const SHIFTS: ShiftSeed[] = [
   {
     code: 'MORNING',
@@ -95,7 +92,6 @@ export const SHIFTS: ShiftSeed[] = [
     endMinutes: h(18, 0),
     endNextDay: false,
     workLocation: 'OFFICE',
-    timeLabel: '9:20 AM - 6:00 PM',
     officeVerification: true,
     accent: '#6366f1',
   },
@@ -107,7 +103,6 @@ export const SHIFTS: ShiftSeed[] = [
     endMinutes: h(21, 0),
     endNextDay: false,
     workLocation: 'OFFICE',
-    timeLabel: '2:00 PM - 9:00 PM',
     officeVerification: true,
     accent: '#8b5cf6',
   },
@@ -119,42 +114,11 @@ export const SHIFTS: ShiftSeed[] = [
     endMinutes: h(1, 0),
     endNextDay: true,
     workLocation: 'HOME',
-    timeLabel: '6:00 PM - 1:00 AM',
     officeVerification: false,
     accent: '#06b6d4',
   },
-  {
-    code: 'OFF',
-    name: 'Off',
-    shortName: 'Off',
-    startMinutes: 0,
-    endMinutes: 0,
-    endNextDay: false,
-    workLocation: 'HOME',
-    timeLabel: 'Off',
-    officeVerification: false,
-    accent: '#94a3b8',
-  },
+  { code: 'OFF', name: 'Off', shortName: 'Off', startMinutes: 0, endMinutes: 0, endNextDay: false, workLocation: 'HOME', officeVerification: false, accent: '#94a3b8' },
 ];
-
-/**
- * The exact labels used by every shift picker on the site (§6.1).
- * The time window is always part of the label.
- */
-export const SHIFT_OPTION_LABELS: Record<ShiftCode, string> = {
-  MORNING: 'Morning 9:20 AM - 6:00 PM',
-  EVENING_E1: 'Evening 2:00 PM - 9:00 PM',
-  LATE_EVENING: 'Late Evening (LE) 6:00 PM - 1:00 AM',
-  OFF: 'Off',
-};
-
-/** Compact label used inside the coloured roster cells. */
-export const SHIFT_CELL_LABELS: Record<ShiftCode, string> = {
-  MORNING: 'Morning 9:20 AM - 6:00 PM',
-  EVENING_E1: 'Evening 2:00 PM - 9:00 PM',
-  LATE_EVENING: 'Late Evening (LE) 6:00 PM - 1:00 AM',
-  OFF: 'Off',
-};
 
 export const SHIFT_BY_CODE: Record<ShiftCode, ShiftSeed> = Object.fromEntries(SHIFTS.map((s) => [s.code, s])) as Record<
   ShiftCode,
@@ -214,8 +178,6 @@ export type AccountStatus = (typeof ACCOUNT_STATUS)[number];
 export const ATTENDANCE_STATUS = [
   'Present',
   'Verified',
-  'Pre-Clocked In',
-  'Awaiting Verification',
   'Pending Review',
   'Verification Failed',
   'Excused',
@@ -241,17 +203,29 @@ export type TaskStatus = (typeof TASK_STATUS)[number];
 export const TASK_PRIORITY = ['High', 'Medium', 'Low'] as const;
 export type TaskPriority = (typeof TASK_PRIORITY)[number];
 
+/**
+ * Leave types an employee can apply for.
+ *
+ * `Unpaid Leave` and `Others` carry no balance limit — whatever is taken is
+ * what shows — and both need a written detail before the form can be sent.
+ */
 export const LEAVE_TYPES = [
   'Weekly Off',
   'Casual Leave',
   'Sick Leave',
-  'Annual Leave',
-  'Earned Leave',
-  'Maternity Leave',
   'Unpaid Leave',
-  'Work From Home',
+  'Others',
 ] as const;
 export type LeaveType = (typeof LEAVE_TYPES)[number];
+
+/** Types that need a written detail (which leave) before the form is sent. */
+export const LEAVE_DETAIL_TYPES = ['Unpaid Leave', 'Others'] as const;
+
+/** Types without any balance limit. */
+export const UNLIMITED_LEAVE_TYPES = ['Unpaid Leave', 'Others'] as const;
+
+/** The leave rows the employee dashboard always shows. */
+export const DASHBOARD_LEAVE_TYPES = ['Weekly Off', 'Sick Leave', 'Casual Leave'] as const;
 
 export const APPROVAL_STATUS = ['Pending', 'Approved', 'Declined'] as const;
 export type ApprovalStatus = (typeof APPROVAL_STATUS)[number];
@@ -533,23 +507,26 @@ export const LEAVE_SHEET_COLUMNS = [
  * Misc
  * ------------------------------------------------------------------ */
 
-export const CURRENCY = 'BDT';
+export const CURRENCY = '৳';
 
 /**
- * Overtime is paid at a flat rate per hour (§9).
- * HR sees the money next to the hours, the employee only sees the hours.
+ * How many days an employee may read another person's roster at once.
+ * The team roster is clamped to this window on the server.
+ * The window reaches from yesterday to six days ahead — eight days in all.
  */
-export const OVERTIME_RATE_PER_HOUR = 70;
+export const TEAM_ROSTER_MAX_DAYS = 8;
 
+/**
+ * Paid leave allowance, in days, per leave type.
+ * A type with `0` carries no allowance: `Weekly Off` is a day type and
+ * `Unpaid Leave` / `Others` have no limit at all.
+ */
 export const LEAVE_ENTITLEMENT = {
-  'Casual Leave': 12,
-  'Sick Leave': 10,
-  'Annual Leave': 14,
-  'Earned Leave': 10,
   'Weekly Off': 0,
-  'Maternity Leave': 120,
+  'Casual Leave': 8,
+  'Sick Leave': 12,
   'Unpaid Leave': 0,
-  'Work From Home': 0,
+  'Others': 0,
 } as const;
 
 export const PENDING_BUCKETS = [

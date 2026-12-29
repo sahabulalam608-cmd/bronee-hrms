@@ -1,8 +1,8 @@
 {
-  "name": "bronee-hrms",
+  "name": "bronne-hrms",
   "private": true,
   "version": "1.0.0",
-  "description": "BRONEE HRMS — employee and workforce management platform for BRONEE Limited",
+  "description": "BRONNE HRMS — employee and workforce management platform for BRONNE Limited",
   "workspaces": [
     "web",
     "worker"

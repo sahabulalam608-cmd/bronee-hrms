@@ -5,6 +5,7 @@ node_modules/
 web/dist/
 worker/dist/
 .wrangler/
+*.tsbuildinfo
 
 # local environment
 .env
@@ -33,6 +34,9 @@ release/
 # verification screenshots
 shots/
 
-# TypeScript build cache
-web/tsconfig.tsbuildinfo
+# scratch
+.archon/
+.tmp/
 
+# worker build scratch
+worker/.tmp/

@@ -157,7 +157,13 @@ export interface ApiClient {
   hrRosterVersions(): Promise<RosterSummary[]>;
   hrRosterEntries(versionId: string): Promise<RosterEntry[]>;
   createRoster(payload: { startDate: string; endDate: string; assignments: Record<string, Record<string, string>> }): Promise<RosterSummary>;
-  updateRoster(versionId: string, assignments: Record<string, Record<string, string>>): Promise<RosterSummary>;
+  updateRoster(
+    versionId: string,
+    assignments: Record<string, Record<string, string>>,
+    window?: { startDate: string; endDate: string },
+  ): Promise<RosterSummary>;
+  /** A draft roster can be removed; a published one is never deleted. */
+  deleteRoster(versionId: string): Promise<{ deleted: boolean }>;
   publishRoster(versionId: string, mode: 'now' | 'schedule', publishAt?: string): Promise<{ version: RosterSummary; notified: string[] }>;
   sendRosterUpdate(versionId: string, employeeId: string): Promise<{ notified: string[] }>;
   rosterConflicts(versionId: string): Promise<StaffingCheckRow[]>;

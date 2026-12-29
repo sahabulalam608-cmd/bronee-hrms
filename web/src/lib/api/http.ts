@@ -179,8 +179,13 @@ export function createHttpAdapter(): ApiClient {
     hrRosterVersions: () => request<RosterSummary[]>('/hr/rosters'),
     hrRosterEntries: (versionId) => request<RosterEntry[]>(`/hr/rosters/${versionId}/entries`),
     createRoster: (payload) => request('/hr/rosters', { method: 'POST', body: payload }),
-    updateRoster: (versionId, assignments) =>
-      request(`/hr/rosters/${versionId}`, { method: 'PATCH', body: { assignments } }),
+    updateRoster: (versionId, assignments, window) =>
+      request(`/hr/rosters/${versionId}`, {
+        method: 'PATCH',
+        body: { assignments, ...(window ?? {}) },
+      }),
+    deleteRoster: (versionId) =>
+      request<{ deleted: boolean }>(`/hr/rosters/${versionId}`, { method: 'DELETE' }),
     publishRoster: (versionId, mode, publishAt) =>
       request(`/hr/rosters/${versionId}/publish`, { method: 'POST', body: { mode, publishAt } }),
     sendRosterUpdate: (versionId, employeeId) =>

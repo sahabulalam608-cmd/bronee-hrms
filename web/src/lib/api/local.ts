@@ -217,6 +217,7 @@ const MUTATING_METHODS = new Set<string>([
   'submitLeave', 'submitRosterChangeRequest', 'requestOvertime', 'markNotificationRead',
   'markAllNotificationsRead', 'submitProfileCorrection', 'updateEmployee', 'hrResetPassword', 'decideSignup',
   'saveDepartment', 'reorderDepartments', 'saveDesignation', 'createRoster', 'updateRoster',
+  'deleteRoster',
   'publishRoster', 'sendRosterUpdate', 'reviewAttendance', 'decideLeave', 'decideOvertime',
   'publishPayroll', 'saveTask', 'saveAnnouncement', 'runSheetsSync', 'saveSettings',
   'decideRosterChange',
@@ -1453,7 +1454,7 @@ export function createLocalAdapter(): ApiClient {
       return version;
     },
 
-    async updateRoster(versionId, assignments) {
+    async updateRoster(versionId, assignments, window) {
       const db = loadDb();
       const user = requirePermission(db, 'roster.edit');
       const version = db.rosterVersions.find((v) => v.id === versionId);
@@ -1461,9 +1462,27 @@ export function createLocalAdapter(): ApiClient {
       if (version.status === 'Published') {
         fail('Published rosters are versioned. Create a new version instead.', 'LOCKED');
       }
+      if (window?.startDate && window?.endDate) {
+        version.startDate = window.startDate;
+        version.endDate = window.endDate;
+      }
       writeAssignments(db, version, assignments);
       audit(db, user.fullName, user.role, 'roster.update', 'roster', version.id, null, 'assignments updated');
       return version;
+    },
+
+    async deleteRoster(versionId) {
+      const db = loadDb();
+      const user = requirePermission(db, 'roster.edit');
+      const version = db.rosterVersions.find((v) => v.id === versionId);
+      if (!version) fail('Roster not found.', 'NOT_FOUND');
+      if (version.status === 'Published') {
+        fail('Published rosters are never deleted. Create a new version instead.', 'LOCKED');
+      }
+      db.rosterEntries = db.rosterEntries.filter((entry) => entry.rosterId !== versionId);
+      db.rosterVersions = db.rosterVersions.filter((v) => v.id !== versionId);
+      audit(db, user.fullName, user.role, 'roster.delete', 'roster', version.id, `v${version.version}`, 'draft removed');
+      return { deleted: true };
     },
 
     async publishRoster(versionId, mode, publishAt) {

@@ -1,0 +1,159 @@
+BRONNE Limited-এর জন্য একাধিক Shift Configuration থাকবে।
+HR Employee-কে Shift Assign করবে। Employee Dashboard ও Roster থেকে Assigned Shift দেখতে পাবে।
+6.1 Shift Configuration
+Morning Shift (Office)
+Start: 9:20 AM
+End: 6:00 PM
+Office Attendance Verification Required।
+Evening Shift (Office)
+Start: 2:00 PM
+End: 9:00 PM
+Office Attendance Verification Required।
+Late Evening Shift (Work From Home)
+Start: 6:00 PM
+End: 1:00 AM (Next Day)
+Office Location Verification Required নয়।
+Split Shift (Office + Home) — Option B
+Split Shift-এর নির্ধারিত সময়সূচি:
+Segment
+Work Location
+Start
+End
+First Segment
+Office
+9:20 AM
+6:00 PM
+Second Segment
+Home / WFH
+6:00 PM
+1:00 AM (Next Day)
+
+Split Shift Rules:
+Office Attendance Verification শুধু সকাল 9:20 AM-এ একবার করতে হবে।
+Office IP/GPS Verification সফল হলে Split Shift-এর Office Attendance Verified হবে।
+সন্ধ্যা 6:00 PM-এ সিস্টেম স্বয়ংক্রিয়ভাবে Office Segment থেকে Home/WFH Segment-এ Transition করবে।
+দ্বিতীয় Segment শুরু হওয়ার সময় পুনরায় Office Location Verification প্রয়োজন হবে না।
+Split Shift-এর নির্ধারিত Duty রাত 1:00 AM (পরের দিন) শেষ হবে।
+Office Segment ও Home Segment-এর সময় আলাদাভাবে সংরক্ষণ করতে হবে।
+Total Working Time গণনার সময় Break বাদ দিতে হবে।
+Approved Overtime থাকলে নির্ধারিত OT Rules অনুসরণ করতে হবে।
+Timezone & Shift Handling
+Server-authoritative Timestamp ব্যবহার করতে হবে।
+Database-এ UTC Timestamp সংরক্ষণ করা যেতে পারে।
+Display এবং Attendance Calculation-এর ক্ষেত্রে Asia/Dhaka Time Zone অনুসরণ করতে হবে।
+Overnight Shift সঠিকভাবে পরের দিনের তারিখে পরিচালিত হতে হবে।
+6.2 Pre-Clock In
+Employee নির্ধারিত Shift-এর ১০–১৫ মিনিট আগে Punch in/Pre-Clock In করতে পারবে।
+Pre-Clock In-এর সময় Office Wi-Fi বা GPS Geofence-এর মধ্যে থাকা বাধ্যতামূলক নয়।
+Pre-Clock In করলে Punch Timestamp সংরক্ষণ হবে।
+Pre-Clock In-এর মাধ্যমে Actual Working Timer শুরু হবে না।
+Actual Working Time নির্ধারিত Shift Start Time অনুযায়ী গণনা হবে, যদি নির্ধারিত Verification Window-এর মধ্যে Verification সফল হয়।
+Punch In করলে সিটেম থেকে অটো Shift শুরুর সময় থেকে অটো Clock In হয়ে যাবে লগইন ভেরিফাই করে Wifi/location থেকে।
+6.3 Office Attendance Verification: Final Decision
+বিষয়
+নির্ধারিত নিয়ম
+প্রথম Verification
+Office Wi-Fi Public IP
+দ্বিতীয় Verification
+GPS Location
+Verification Logic
+যেকোনো একটি সফল হলেই গ্রহণযোগ্য
+GPS Geofence
+অফিসের ৫০ মিটারের মধ্যে
+Verification Deadline
+Shift শুরু হওয়ার প্রথম ১ মিনিট
+Pre-Clock In
+Shift শুরুর ১০–১৫ মিনিট আগে
+Actual Working Timer
+প্রথম ১ মিনিটের মধ্যে Verification সফল হলে Shift Start Time থেকে
+
+Verification Priority
+সিস্টেম প্রথমে Office Wi-Fi Public IP দিয়ে Employee-এর Office Network যাচাই করবে।
+Office Public IP মিললে Verification Successful হবে।
+Office IP না মিললে GPS Location Verification চেষ্টা করবে।
+GPS Location অফিসের নির্ধারিত ৫০ মিটারের মধ্যে এবং GPS Accuracy গ্রহণযোগ্য হলে Verification Successful হবে।
+যেকোনো একটি Verification সফল হলেই Employee-এর Office Attendance Verified হিসেবে গণ্য হবে।
+প্রথম ১ মিনিটের মধ্যে কোনো Verification সফল না হলে Attendance Verification Failed হিসেবে চিহ্নিত হবে।
+Verification Failed হলে HR Review বা Exception Approval ছাড়া Actual Working Timer শুরু হবে না।
+Technical Note
+সাধারণ Browser/PWA থেকে নির্ভরযোগ্যভাবে Wi-Fi SSID শনাক্ত করা যায় না। তাই Office Wi-Fi Verification-এর জন্য Office Internet Connection-এর Public IP Backend থেকে যাচাই করা হবে।
+Office Public IP পরিবর্তন হলে HR/Admin Configuration-এ তা আপডেট করতে হবে।
+GPS Location-এর ক্ষেত্রে Latitude, Longitude এবং Accuracy Radius সংগ্রহ করতে হবে। GPS Accuracy গ্রহণযোগ্য না হলে শুধু Location Permission দেওয়া হয়েছে বলে Verification Successful ধরা যাবে না।
+6.4 Verification Window & Working Time Calculation
+Shift Start Time থেকে প্রথম ১ মিনিট হবে Verification Window।
+এই সময়ের মধ্যে Office Wi-Fi অথবা GPS Verification সফল হলে Actual Working Time নির্ধারিত Shift Start Time থেকেই গণনা হবে।
+Example: Morning Shift (9:20 AM–6:00 PM)
+সময়
+কার্যক্রম
+9:10 AM
+Employee Punch In করল
+9:20 AM
+Punch In করলে সিটেম থেকে অটো Shift শুরু এবং Verification Window শুরু
+9:20 AM
+Office Wi-Fi Verification চেষ্টা
+9:20 AM
+Wi-Fi ব্যর্থ হলে GPS Verification চেষ্টা
+9:21 AM-এর মধ্যে
+যেকোনো একটি Verification সফল হলে Attendance Verified
+9:21 AM-এর মধ্যে
+Verification সফল হলে Working Time 9:20 AM থেকে গণনা হবে
+9:21 AM-এর মধ্যে
+Verification সফল না হলে Verification Failed
+
+বিশেষ নিয়ম:
+Employee যদি 9:20 AM-এ Punch In করে এবং 9:20 AM থেকে 9:21 AM-এর মধ্যে Verification সফল হয়, তাহলে Actual Working Start Time হিসেবে 9:20 AM সংরক্ষণ হবে।
+Verification সম্পন্ন হওয়ার সময় নয়, Shift Start Time থেকে Working Time গণনা হবে।
+তবে Shift Start Time-এর আগে Verification সফল হলেও Actual Working Time নির্ধারিত Shift Start Time-এর আগে গণনা করা যাবে না।
+6.5 Late Status & Attendance Review
+Shift Start Time থেকে প্রথম ১ মিনিটের মধ্যে Verification সফল হলে Employee Late হিসেবে গণ্য হবে না।
+Verification Window শেষ হওয়ার পর Verification সফল হলে Attendance প্রথমে Pending Review হিসেবে থাকবে।
+Verification ব্যর্থ হলে Attendance Verification Failed হিসেবে চিহ্নিত হবে।
+HR Review ছাড়া সিস্টেম স্বয়ংক্রিয়ভাবে Employee-কে Final Late হিসেবে চিহ্নিত করবে না।
+HR প্রয়োজন অনুযায়ী Attendance Verified, Late, Excused অথবা Rejected হিসেবে Finalize করতে পারবে।
+Late Calculation-এর ক্ষেত্রে HR-এর অনুমোদিত Attendance Record ব্যবহার করতে হবে।
+6.6 HR Attendance & Late Login Review
+HR Portal-এ পৃথক Attendance Review & Late Login Management Module থাকতে হবে।
+HR দেখতে পারবে
+Employee Name ও Employee ID
+Assigned Department ও Shift
+Scheduled Shift Start Time
+Employee Punch In Time
+Actual Verification Time
+Verification Method (Office IP / GPS)
+GPS Latitude ও Longitude (প্রয়োজনীয় ক্ষেত্রে)
+GPS Accuracy Radius
+Verification Result
+Attendance Status
+Late Status
+Pending Review Reason
+Previous Attendance History
+HR Review Actions
+Attendance Verify
+Late Status Approve
+Late Status Excused
+Attendance Record Correct
+Verification Failed Record Review
+Manual Attendance Approval
+Employee-এর Login/Clock In সংক্রান্ত Technical Issue Clear
+Internal Note যুক্ত করা
+HR Manual Correction বা Approval করলে তার কারণ, সময়, সংশ্লিষ্ট HR User এবং আগের ও পরের Record Audit Log-এ সংরক্ষণ করতে হবে।
+Important: HR-এর অনুমোদন ছাড়া Employee-এর Attendance Record বা Late Status নীরবে পরিবর্তন করা যাবে না।
+6.7 Automatic Working Timer
+Office Shift-এর ক্ষেত্রে:
+Employee Pre-Clock In বা Shift Time-এ Clock In করবে।
+সিস্টেম প্রথমে Office Wi-Fi Public IP যাচাই করবে।
+Office IP না মিললে GPS Geofence যাচাই করবে।
+Shift Start Time পার হওয়ার পর প্রথম ১ মিনিটের মধ্যে Verification সফল হলে Actual Working Timer Shift Start Time থেকে শুরু হবে।
+Employee অফিসের বাইরে থাকলে এবং কোনো Verification সফল না হলে Timer শুরু হবে না।
+Verification Window-এর মধ্যে Verification সফল না হলে HR Review বা Exception Approval প্রয়োজন হবে।
+Actual Working Start Time এবং Verification Completion Time আলাদাভাবে সংরক্ষণ করতে হবে।
+Late Evening WFH Shift-এর ক্ষেত্রে Office Location Verification প্রয়োজন হবে না।
+Split Shift-এর ক্ষেত্রে Office Verification শুধু প্রথম Segment শুরুর সময় হবে। সন্ধ্যা 6:00 PM-এ Home Segment-এ স্বয়ংক্রিয় Transition হবে।
+6.8 Automatic Clock Out
+নির্ধারিত Shift End Time-এ:
+Active Working Session বন্ধ হবে।
+Active Break Session থাকলে বন্ধ হবে।
+Approved Overtime থাকলে OT Session শুরু হবে।
+Approved Overtime না থাকলে Automatic Clock Out হবে।
+Employee চাইলে নির্ধারিত সময়ের আগেও Clock Out করতে পারবে।
+Split Shift-এর ক্ষেত্রে সন্ধ্যা 6:00 PM-এ Office Segment শেষ হয়ে Home Segment শুরু হবে; এটি সম্পূর্ণ Duty Clock Out নয়।

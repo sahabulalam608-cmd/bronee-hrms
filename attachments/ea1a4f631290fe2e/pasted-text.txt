@@ -1,0 +1,1275 @@
+BRONNE HRMS
+Master Project Draft & System Requirements
+Project Version: 1.0
+Organization: BRONNE Limited
+Project Status: Planning & Requirement Finalization
+Development Approach: GitHub + Cloudflare + Google Sheets
+Initial Employee Capacity: 11–30 Employees
+Primary Goal: A modern, secure, high-performance, fully responsive HR & Workforce Management Platform.
+
+1. PROJECT OVERVIEW
+BRONNE HRMS হবে BRONNE Limited-এর নিজস্ব Employee & Human Resource Management System।
+এর মাধ্যমে Employee-রা নিজেদের Attendance, Working Hours, Break, Leave, Overtime, Roster, Tasks এবং Salary Information পরিচালনা করতে পারবে।
+অন্যদিকে HR ও Management একটি পৃথক Admin Portal থেকে Employee, Attendance, Shift, Roster, Leave, Overtime, Payroll, Task Management, Announcement এবং অন্যান্য Administrative Operations পরিচালনা করতে পারবে।
+মূল উদ্দেশ্য
+সম্পূর্ণ Employee Management।
+Automated Attendance & Break Tracking।
+Multiple Shift Management।
+Split Shift ও Work From Home Shift Management।
+Employee Roster Management।
+Leave & Overtime Application।
+Department-wise Task Management।
+Monthly Payroll & Attendance Bonus Calculation।
+HR Approval & Notification System।
+HR Announcement, Holiday Notice ও Individual Employee Messaging।
+Google Sheets Integration।
+Department & Sub-department Management।
+Mobile-friendly Installable PWA।
+Development Strategy
+Employee Portal ও HR Portal একই Backend এবং Database ব্যবহার করবে।
+সাইটে/এপে হালকা বেগুনি কালারও থাকবে তবে সেটা একদম কম।
+সাইট দেখে যেন একদম মনে না হয় যে Ai দিয়ে বানানো। কোন অপ্রয়োজনিয় লিখা বা অপশন থাকবে না যা ভ্যালু লেস। ফ্রিতে একদম বেস্ট Ui/কালার ইউস হবে, যে Ui অন্য কেউ ব্যবহার করে না।
+Bronne logo নামে যে ফাইল আপলোড করেছি তা লগইন পেইজে সাইটে এড করে দাও কোম্পানির নামের আগে।
+সাইনাপ পেইজ আরো মডার্ন করতে হবে
+Super admin সবসময় HR ই থাকবে অন্য কেউ না।
+Side bar লক থাকবে তবে চাইলে তা হাইড করা যাবে কিন্তু আইকন গুলা দেখা যাবে।
+
+2. PROJECT TECHNOLOGY & ARCHITECTURE
+প্রজেক্টটি Open-source এবং Free-tier Technology ব্যবহার করে তৈরি করার লক্ষ্য থাকবে।
+Proposed Technology Stack
+Technology
+Purpose
+GitHub
+Source Code & Version Control
+Cloudflare Pages
+Frontend Hosting
+Cloudflare Workers
+Backend API
+Cloudflare D1
+Primary Database
+Cloudflare R2
+Private File & Document Storage
+Google Sheets API
+Data Integration
+React + TypeScript
+Frontend Development
+Vite
+Build Tool
+Tailwind CSS
+UI Styling
+Framer Motion
+Animation
+PWA
+Installable Mobile Experience
+Hono
+Backend API Routing
+Drizzle ORM
+Database Management
+
+Database Architecture
+Cloudflare D1 হবে Primary Database এবং গুরুত্বপূর্ণ তথ্যের Single Source of Truth।
+Google Sheets হবে Secondary Admin Interface, Reporting এবং Controlled Data Synchronization System।
+Website/PWA এবং Google Sheets উভয় জায়গা থেকে নির্ধারিত অনুমোদিত Operations করা যাবে।
+গুরুত্বপূর্ণ পরিবর্তন Backend Validation, Authentication এবং Permission যাচাইয়ের মাধ্যমে কার্যকর হবে।
+Google Sheets কখনো Primary Database হিসেবে কাজ করবে না।
+Sensitive Data Policy:
+Password, OTP, Authentication Token, API Secret বা Sensitive Credentials কখনো Google Sheets-এ সংরক্ষণ করা যাবে না।
+File Storage Architecture
+Employee-এর Leave Application, Medical Certificate, Profile Photo, Task Attachment এবং অন্যান্য File সরাসরি D1 Database-এ Binary File হিসেবে রাখা হবে না।
+প্রাথমিক File Storage হিসেবে Cloudflare R2 ব্যবহার করা হবে।
+R2 Bucket Private থাকবে।
+D1-এ File ID/Storage Key, File Name, File Type, File Size, Owner, Upload Time এবং প্রয়োজনীয় Metadata সংরক্ষণ হবে।
+D1-এ সরাসরি Public File URL সংরক্ষণ করা হবে না।
+File Access-এর আগে Backend Authentication ও Permission যাচাই করবে।
+অনুমোদিত Access-এর জন্য সময়সীমাবদ্ধ Signed URL অথবা Backend-এর মাধ্যমে File Delivery ব্যবহার করা হবে।
+Employee ও HR-এর File Access Role অনুযায়ী নিয়ন্ত্রিত হবে।
+প্রয়োজন অনুযায়ী File Retention ও Deletion Policy থাকবে।
+Backup এবং Storage Usage Monitoring রাখতে হবে।
+Google Drive ভবিষ্যতে প্রয়োজন হলে Alternative বা Additional Storage হিসেবে ব্যবহার করা যেতে পারে। তবে Drive-এর File Permission এবং Google Account Access Control সঠিকভাবে কনফিগার করতে হবে।
+গুরুত্বপূর্ণ: R2-এর Free Allowance বা অন্য কোনো Free-tier সুবিধা দীর্ঘমেয়াদে অপরিবর্তিত থাকবে এমন নিশ্চয়তা নেই। বর্তমান Quota, Storage, Operation এবং Pricing যাচাই করে Storage ব্যবহার করতে হবে। D1-এর জায়গা বাঁচানোর পাশাপাশি File Security, Backup, Retention এবং Storage Cost Monitoring নিশ্চিত করতে হবে।
+
+3. APPLICATION STRUCTURE
+সিস্টেমে দুটি পৃথক Portal থাকবে।
+A. Employee Portal
+Employee নিজের Account দিয়ে Login করে নিজের Dashboard এবং প্রয়োজনীয় Services ব্যবহার করবে।
+B. HR & Management Portal
+HR Employee, Department, Shift, Roster, Attendance, Leave, Overtime, Payroll, Tasks, Notifications এবং অন্যান্য Administrative Operations পরিচালনা করবে।
+Shared Architecture
+দুটি Portal একই Backend ও Database ব্যবহার করবে।
+Portal অনুযায়ী Navigation, Dashboard এবং Permission আলাদা থাকবে।
+Employee কখনো অন্য Employee-এর Private Information দেখতে পারবে না।
+HR-এর অনুমোদিত Role অনুযায়ী Administrative Access নিয়ন্ত্রিত হবে।
+Sensitive Operations-এর জন্য Audit Log থাকবে।
+Development Priority: প্রথমে Employee Portal-এর সম্পূর্ণ Planning, তারপর HR Portal এবং সবশেষে Development।
+
+4. EMPLOYEE PORTAL
+4.1 Employee Navigation
+Employee Portal-এ নিচের Navigation থাকবে:
+Dashboard
+Attendance
+Roster
+Break Management
+My Tasks
+Leave Management
+Overtime
+My Salary & Payslips
+Notifications
+My Profile
+Desktop-এ Sidebar Navigation এবং Mobile-এ Bottom Navigation থাকবে।
+Roster Menu-তে Employee-এর Unread Roster Update-এর Counter Badge দেখাবে।
+Employee কোনো Roster Update Notification পড়লে Counter স্বয়ংক্রিয়ভাবে কমে যাবে।
+Employee Portal-এ কোনো Google Sheets Sync, Sheet Link বা Sheet Management Option থাকবে না।
+4.2 Employee Signup
+Employee নিজে Signup করতে পারবে।
+Registration Form Fields
+Field
+Requirement
+Full Name
+Required
+Mobile Number
+Required
+Employee ID
+Required
+Designation
+Required
+Official Email
+Required
+Department
+Required
+Sub-department
+Conditional
+Reporting Manager / Supervisor
+Optional
+Joining Date
+Required
+Gmail OTP Verification
+Required
+Password
+Required
+Confirm Password
+Required
+
+Department Selection & Default Display Order
+Employee Signup-এ Department নিচের ক্রমে দেখাবে:
+Supply Chain
+Digital Marketing
+Accounts
+Sales Team
+Direct Sales
+Social Media
+Retention Team
+Courier Team
+HR
+CEO
+Sales Team একটি Parent Department।
+Employee Signup-এ Sales Team নির্বাচন করলে তার অধীনে থাকা Active Sub-department থেকে একটি নির্বাচন করা বাধ্যতামূলক হবে।
+অন্য সাধারণ Department-এর ক্ষেত্রে Sub-department প্রযোজ্য হবে না।
+Department ও Sub-department-এর তালিকা HR Portal-এর Department Management থেকে পরিচালিত হবে। নতুন Signup-এ শুধু Active Department ও Active Sub-department দেখাবে।
+Signup Workflow
+Employee Signup Page-এ প্রবেশ করবে।
+নিজের তথ্য পূরণ করবে।
+Official Email-এ OTP পাঠানো হবে।
+OTP Verify করবে।
+Password সেট করবে।
+Registration Submit করবে।
+সকল তথ্য HR-এর Approval Queue-তে যাবে।
+HR তথ্য যাচাই করবে।
+HR প্রয়োজন হলে তথ্য Correction করতে পারবে।
+HR Approve অথবা Decline করতে পারবে।
+HR Approve করার সময় তার স্যালারি কত তা লিখতে পারবে তবে অপশনাল, Employee এর স্যালারি HR সাইটে শুধু দেখাবে। এবং মাস শেষে স্যালারি, বোনাস সহ কাউন্ট দেখাবে।
+Decline করলে কারণ বা Note দেওয়া ঐচ্ছিক থাকবে।
+Approved হলে Employee Email-এ Notification যাবে।
+এরপর Employee Login করতে পারবে।
+Duplicate Employee ID ও Email গ্রহণযোগ্য হবে না।
+Account Status
+Pending
+Approved
+Declined
+Suspended
+Active
+শুধু Approved/Active Account Login করতে পারবে।
+4.3 Employee Login
+Login Page-এ থাকবে:
+Official Email
+Password
+Forgot Password
+Login Button
+Signup Link
+Login Button-এর আগে ছোট ও হালকা লেখা থাকবে:
+New employee of BRONNE?
+এর নিচে থাকবে:
+Create your employee account
+Login Validation
+Unregistered Email: Not a registered employee. Please sign up first.
+Pending Approval: Your registration is awaiting HR approval.
+Declined Account: Contact HR নির্দেশনা।
+Approved Account: Successful Login।
+Password Reset Email Verification-এর মাধ্যমে হবে।
+
+5. EMPLOYEE DASHBOARD
+Login করার পর Employee একটি Modern Personalized Dashboard দেখতে পাবে।
+A. Welcome Section
+Employee Name
+Profile Photo
+Employee ID
+Designation
+Department
+Assigned Shift
+B. Live Attendance Section
+Current Working Status
+Live Working Timer (HH:MM)
+Clock In
+Clock Out
+Take Break
+Resume Working
+Overtime Clock Out
+C. Today's Summary
+Total Working Time
+Total Break Time
+Number of Break Sessions
+Today's Attendance Status
+D. Monthly Summary
+This Month Total Working Hours
+This Month Total Break Hours
+Total Overtime Hours
+Monthly Late Days
+Completed Tasks
+Pending Tasks
+E. Recent Activity
+Last Duty Date & Time
+Last Clock In
+Last Clock Out
+Last Break Start
+Last Break End
+F. Quick Access
+Pending Tasks
+Leave Balance
+Upcoming Deadlines
+Notifications
+Current Roster
+Important: Monthly Attendance Bonus-এর টাকা বা Bonus Eligibility Employee Dashboard-এ দেখানো যাবে না। শুধু মাসে কতদিন Late হয়েছে তা দেখানো হবে।
+
+6. SHIFT MANAGEMENT & ATTENDANCE
+BRONNE Limited-এর জন্য একাধিক Shift Configuration থাকবে।
+HR Employee-কে Shift Assign করবে। Employee Dashboard ও Roster থেকে Assigned Shift দেখতে পাবে।
+6.1 Shift Configuration
+Morning Shift (Office)
+Start: 9:20 AM
+End: 6:00 PM
+Office Attendance Verification Required।
+Evening Shift E1 (Office)
+Start: 1:00 PM
+End: 9:00 PM
+Office Attendance Verification Required।
+Evening Shift E2 (Office)
+Start: 2:00 PM
+End: 10:00 PM
+Office Attendance Verification Required।
+Late Evening Shift (Work From Home)
+Start: 6:00 PM
+End: 1:00 AM (Next Day)
+Office Location Verification Required নয়।
+Split Shift (Office + Home) — Option B
+Split Shift-এর নির্ধারিত সময়সূচি:
+Segment
+Work Location
+Start
+End
+First Segment
+Office
+9:20 AM
+6:00 PM
+Second Segment
+Home / WFH
+6:00 PM
+1:00 AM (Next Day)
+
+Split Shift Rules:
+Office Attendance Verification শুধু সকাল 9:20 AM-এ একবার করতে হবে।
+Office IP/GPS Verification সফল হলে Split Shift-এর Office Attendance Verified হবে।
+সন্ধ্যা 6:00 PM-এ সিস্টেম স্বয়ংক্রিয়ভাবে Office Segment থেকে Home/WFH Segment-এ Transition করবে।
+দ্বিতীয় Segment শুরু হওয়ার সময় পুনরায় Office Location Verification প্রয়োজন হবে না।
+Split Shift-এর নির্ধারিত Duty রাত 1:00 AM (পরের দিন) শেষ হবে।
+Office Segment ও Home Segment-এর সময় আলাদাভাবে সংরক্ষণ করতে হবে।
+Total Working Time গণনার সময় Break বাদ দিতে হবে।
+Approved Overtime থাকলে নির্ধারিত OT Rules অনুসরণ করতে হবে।
+Timezone & Shift Handling
+Server-authoritative Timestamp ব্যবহার করতে হবে।
+Database-এ UTC Timestamp সংরক্ষণ করা যেতে পারে।
+Display এবং Attendance Calculation-এর ক্ষেত্রে Asia/Dhaka Time Zone অনুসরণ করতে হবে।
+Overnight Shift সঠিকভাবে পরের দিনের তারিখে পরিচালিত হতে হবে।
+6.2 Pre-Clock In
+Employee নির্ধারিত Shift-এর ১০–১৫ মিনিট আগে Clock In করতে পারবে।
+Pre-Clock In-এর সময় Office Wi-Fi বা GPS Geofence-এর মধ্যে থাকা বাধ্যতামূলক নয়।
+Pre-Clock In করলে Punch Timestamp সংরক্ষণ হবে।
+Pre-Clock In-এর মাধ্যমে Actual Working Timer শুরু হবে না।
+Actual Working Time নির্ধারিত Shift Start Time অনুযায়ী গণনা হবে, যদি নির্ধারিত Verification Window-এর মধ্যে Verification সফল হয়।
+6.3 Office Attendance Verification: Final Decision
+বিষয়
+নির্ধারিত নিয়ম
+প্রথম Verification
+Office Wi-Fi Public IP
+দ্বিতীয় Verification
+GPS Location
+Verification Logic
+যেকোনো একটি সফল হলেই গ্রহণযোগ্য
+GPS Geofence
+অফিসের ৫০ মিটারের মধ্যে
+Verification Deadline
+Shift শুরু হওয়ার প্রথম ১ মিনিট
+Pre-Clock In
+Shift শুরুর ১০–১৫ মিনিট আগে
+Actual Working Timer
+প্রথম ১ মিনিটের মধ্যে Verification সফল হলে Shift Start Time থেকে
+
+Verification Priority
+সিস্টেম প্রথমে Office Wi-Fi Public IP দিয়ে Employee-এর Office Network যাচাই করবে।
+Office Public IP মিললে Verification Successful হবে।
+Office IP না মিললে GPS Location Verification চেষ্টা করবে।
+GPS Location অফিসের নির্ধারিত ৫০ মিটারের মধ্যে এবং GPS Accuracy গ্রহণযোগ্য হলে Verification Successful হবে।
+যেকোনো একটি Verification সফল হলেই Employee-এর Office Attendance Verified হিসেবে গণ্য হবে।
+প্রথম ১ মিনিটের মধ্যে কোনো Verification সফল না হলে Attendance Verification Failed হিসেবে চিহ্নিত হবে।
+Verification Failed হলে HR Review বা Exception Approval ছাড়া Actual Working Timer শুরু হবে না।
+Technical Note
+সাধারণ Browser/PWA থেকে নির্ভরযোগ্যভাবে Wi-Fi SSID শনাক্ত করা যায় না। তাই Office Wi-Fi Verification-এর জন্য Office Internet Connection-এর Public IP Backend থেকে যাচাই করা হবে।
+Office Public IP পরিবর্তন হলে HR/Admin Configuration-এ তা আপডেট করতে হবে।
+GPS Location-এর ক্ষেত্রে Latitude, Longitude এবং Accuracy Radius সংগ্রহ করতে হবে। GPS Accuracy গ্রহণযোগ্য না হলে শুধু Location Permission দেওয়া হয়েছে বলে Verification Successful ধরা যাবে না।
+6.4 Verification Window & Working Time Calculation
+Shift Start Time থেকে প্রথম ১ মিনিট হবে Verification Window।
+এই সময়ের মধ্যে Office Wi-Fi অথবা GPS Verification সফল হলে Actual Working Time নির্ধারিত Shift Start Time থেকেই গণনা হবে।
+Example: Morning Shift (9:20 AM–6:00 PM)
+সময়
+কার্যক্রম
+9:10 AM
+Employee Punch In করল
+9:20 AM
+Shift শুরু এবং Verification Window শুরু
+9:20 AM
+Office Wi-Fi Verification চেষ্টা
+9:20 AM
+Wi-Fi ব্যর্থ হলে GPS Verification চেষ্টা
+9:21 AM-এর মধ্যে
+যেকোনো একটি Verification সফল হলে Attendance Verified
+9:21 AM-এর মধ্যে
+Verification সফল হলে Working Time 9:20 AM থেকে গণনা হবে
+9:21 AM-এর মধ্যে
+Verification সফল না হলে Verification Failed
+
+বিশেষ নিয়ম:
+Employee যদি 9:20 AM-এ Punch In করে এবং 9:20 AM থেকে 9:21 AM-এর মধ্যে Verification সফল হয়, তাহলে Actual Working Start Time হিসেবে 9:20 AM সংরক্ষণ হবে।
+Verification সম্পন্ন হওয়ার সময় নয়, Shift Start Time থেকে Working Time গণনা হবে।
+তবে Shift Start Time-এর আগে Verification সফল হলেও Actual Working Time নির্ধারিত Shift Start Time-এর আগে গণনা করা যাবে না।
+6.5 Late Status & Attendance Review
+Shift Start Time থেকে প্রথম ১ মিনিটের মধ্যে Verification সফল হলে Employee Late হিসেবে গণ্য হবে না।
+Verification Window শেষ হওয়ার পর Verification সফল হলে Attendance প্রথমে Pending Review হিসেবে থাকবে।
+Verification ব্যর্থ হলে Attendance Verification Failed হিসেবে চিহ্নিত হবে।
+HR Review ছাড়া সিস্টেম স্বয়ংক্রিয়ভাবে Employee-কে Final Late হিসেবে চিহ্নিত করবে না।
+HR প্রয়োজন অনুযায়ী Attendance Verified, Late, Excused অথবা Rejected হিসেবে Finalize করতে পারবে।
+Late Calculation-এর ক্ষেত্রে HR-এর অনুমোদিত Attendance Record ব্যবহার করতে হবে।
+6.6 HR Attendance & Late Login Review
+HR Portal-এ পৃথক Attendance Review & Late Login Management Module থাকতে হবে।
+HR দেখতে পারবে
+Employee Name ও Employee ID
+Assigned Department ও Shift
+Scheduled Shift Start Time
+Employee Punch In Time
+Actual Verification Time
+Verification Method (Office IP / GPS)
+GPS Latitude ও Longitude (প্রয়োজনীয় ক্ষেত্রে)
+GPS Accuracy Radius
+Verification Result
+Attendance Status
+Late Status
+Pending Review Reason
+Previous Attendance History
+HR Review Actions
+Attendance Verify
+Late Status Approve
+Late Status Excused
+Attendance Record Correct
+Verification Failed Record Review
+Manual Attendance Approval
+Employee-এর Login/Clock In সংক্রান্ত Technical Issue Clear
+Internal Note যুক্ত করা
+HR Manual Correction বা Approval করলে তার কারণ, সময়, সংশ্লিষ্ট HR User এবং আগের ও পরের Record Audit Log-এ সংরক্ষণ করতে হবে।
+Important: HR-এর অনুমোদন ছাড়া Employee-এর Attendance Record বা Late Status নীরবে পরিবর্তন করা যাবে না।
+6.7 Automatic Working Timer
+Office Shift-এর ক্ষেত্রে:
+Employee Pre-Clock In বা Shift Time-এ Clock In করবে।
+সিস্টেম প্রথমে Office Wi-Fi Public IP যাচাই করবে।
+Office IP না মিললে GPS Geofence যাচাই করবে।
+Shift Start Time পার হওয়ার পর প্রথম ১ মিনিটের মধ্যে Verification সফল হলে Actual Working Timer Shift Start Time থেকে শুরু হবে।
+Employee অফিসের বাইরে থাকলে এবং কোনো Verification সফল না হলে Timer শুরু হবে না।
+Verification Window-এর মধ্যে Verification সফল না হলে HR Review বা Exception Approval প্রয়োজন হবে।
+Actual Working Start Time এবং Verification Completion Time আলাদাভাবে সংরক্ষণ করতে হবে।
+Late Evening WFH Shift-এর ক্ষেত্রে Office Location Verification প্রয়োজন হবে না।
+Split Shift-এর ক্ষেত্রে Office Verification শুধু প্রথম Segment শুরুর সময় হবে। সন্ধ্যা 6:00 PM-এ Home Segment-এ স্বয়ংক্রিয় Transition হবে।
+6.8 Automatic Clock Out
+নির্ধারিত Shift End Time-এ:
+Active Working Session বন্ধ হবে।
+Active Break Session থাকলে বন্ধ হবে।
+Approved Overtime থাকলে OT Session শুরু হবে।
+Approved Overtime না থাকলে Automatic Clock Out হবে।
+Employee চাইলে নির্ধারিত সময়ের আগেও Clock Out করতে পারবে।
+Split Shift-এর ক্ষেত্রে সন্ধ্যা 6:00 PM-এ Office Segment শেষ হয়ে Home Segment শুরু হবে; এটি সম্পূর্ণ Duty Clock Out নয়।
+6.9 Attendance Record
+প্রতিটি Attendance Session-এ সংরক্ষণ করতে হবে:
+Employee ID
+Assigned Shift
+Scheduled Shift Start Time
+Punch In Time
+Actual Working Start Time
+Verification Completion Time
+Verification Method
+Verification Result
+GPS Latitude & Longitude (যদি GPS ব্যবহার হয়)
+GPS Accuracy Radius (যদি GPS ব্যবহার হয়)
+Office IP Verification Result (যদি IP ব্যবহার হয়)
+Actual Clock Out Time
+Total Working Seconds
+Attendance Status
+Late Status
+Automatic/Manual Action
+HR Review Status
+HR Review Note
+Exception History
+Browser বন্ধ বা Internet Disconnect হলেও Server-side Session থেকে Timer পুনরায় সঠিকভাবে দেখাতে হবে।
+একই সময়ে একাধিক Active Working Session তৈরি করা যাবে না।
+Security & Audit
+Location ও Attendance Verification Data শুধু প্রয়োজনীয় HR/Admin Role দেখতে পারবে।
+প্রতিটি Manual Correction, Verification Failure এবং Exception Approval Audit Log-এ সংরক্ষণ করতে হবে।
+
+7. BREAK MANAGEMENT
+Employee Dashboard-এ Break-এর জন্য আলাদা Button থাকবে।
+Break System
+Start Break
+End Break / Resume Work
+Live Break Timer
+Today's Total Break
+Number of Break Sessions
+Monthly Total Break
+Previous Break History
+প্রতিটি Break-এর Start Time, End Time ও Duration সংরক্ষণ হবে।
+একটি Break Active থাকলে Working Timer বন্ধ থাকবে।
+Break শেষ হলে Working Timer পুনরায় শুরু হবে।
+Break Time কখনো Working Hours হিসেবে গণনা করা যাবে না।
+Shift End বা Automatic Clock Out-এর সময় Active Break থাকলে সেটি যথাযথভাবে Close করতে হবে।
+
+8. ATTENDANCE BONUS SYSTEM
+BRONNE Limited-এর Attendance Bonus Policy:
+Monthly Late Days
+Attendance Bonus
+0 Days
+৳2,000
+1 Day
+৳1,00
+2 Days
+৳1,000
+3 or More Days
+৳0
+
+Rules
+HR-এর অনুমোদিত Attendance Record অনুযায়ী Bonus হিসাব হবে।
+মাসিক Late Days গণনা হবে।
+Bonus Calculation স্বয়ংক্রিয় হবে।
+HR Bonus Amount ও Eligibility দেখতে পারবে।
+Employee শুধু Monthly Late Days দেখতে পারবে।
+Bonus Employee Dashboard-এ প্রকাশ করা যাবে না।
+Late Calculation, Grace Period এবং Approved Leave/Holiday-এর Bonus Eligibility চূড়ান্ত HR Policy অনুযায়ী নির্ধারিত হবে।
+
+9. OVERTIME MANAGEMENT
+Overtime শুধুমাত্র HR-এর পূর্বানুমোদনের ভিত্তিতে গণনা হবে।
+Overtime Workflow
+Employee প্রয়োজন হলে Overtime Request করবে।
+HR Overtime Start Time, End Time ও Duration নির্ধারণ করবে।
+HR Approve করলে Employee Dashboard-এ Approved Overtime দেখাবে।
+Regular Shift শেষ হওয়ার পর Approved OT Start Time-এ Overtime Timer শুরু হবে।
+Employee Overtime Clock Out করতে পারবে।
+Approved End Time-এ Automatic Clock Out হবে।
+Actual Overtime Duration সংরক্ষণ হবে।
+HR Verified Overtime Payroll-এ যুক্ত হবে।
+Approved Overtime ছাড়া অতিরিক্ত সময় স্বয়ংক্রিয়ভাবে Paid Overtime হিসেবে গণনা হবে না।
+Overtime-এর Requested, Approved ও Actual Hours আলাদা Record থাকবে।
+
+10. LEAVE MANAGEMENT
+Employee Portal-এ একটি পৃথক Leave Tab থাকবে।
+Employee দেখতে পারবে
+Total Leave Entitlement
+Used Leave
+Remaining Leave
+Pending Leave Applications
+Approved Leave History
+Declined Applications
+Leave Application Form
+Leave Type
+From Date
+To Date
+Total Days
+Reason
+Optional Attachment
+Submit Application
+আপলোড করা Leave Application Form-এর Screenshot/Document UI Reference হিসেবে ব্যবহার করা হবে।
+Leave Workflow
+Employee Leave Apply করবে।
+Request HR-এর কাছে যাবে।
+Employee Portal-এ Pending Status দেখাবে।
+HR Application Review করবে।
+HR Approve অথবা Decline করবে।
+Approval/Decline-এর Notification Employee পাবে।
+Gmail-এ Email Notification যাবে।
+Approved Leave অনুযায়ী Leave Balance Update হবে।
+একই তারিখে Duplicate Leave Application এবং Invalid Date Range গ্রহণ করা যাবে না।
+Roster Change-এর সঙ্গে Leave Integration
+Employee নিজের Roster-এ নির্ধারিত Off Day পরিবর্তন করতে চাইলে Leave Management থেকে Request Submit করবে।
+Request-এ থাকতে হবে:
+বর্তমানে নির্ধারিত Off Date
+Employee যে নতুন Date-এ Off নিতে চায়
+Reason
+প্রয়োজনীয় Note
+HR Request Approve করার সময় সিদ্ধান্ত নিতে পারবে:
+Auto Update Roster: Approval-এর সঙ্গে সংশ্লিষ্ট Roster স্বয়ংক্রিয়ভাবে Update হবে।
+Manual Update Roster: Approval দেওয়া হবে, কিন্তু HR-কে Roster-এ প্রয়োজনীয় পরিবর্তন ম্যানুয়ালি করতে হবে।
+Manual Update সম্পন্ন না হওয়া পর্যন্ত Roster-এ পরিবর্তনটি Pending/Manual Update Required হিসেবে শনাক্ত করা যাবে।
+Roster Change Approval ও সংশ্লিষ্ট Roster Update-এর History সংরক্ষণ করতে হবে।
+
+11. TASK MANAGEMENT
+Employee Dashboard-এ My Tasks নামে একটি Module থাকবে।
+Employee Task Details
+Task ID
+Task Name
+Description
+Department
+Priority
+Assigned Date
+Start Date
+Due Date
+Task Status
+Reference Link
+File Attachment
+Submission History
+Reviewer Feedback
+Task Submission
+Employee Task সম্পন্ন হলে:
+Submission Link দিতে পারবে।
+প্রয়োজনীয় File Upload করতে পারবে।
+Notes দিতে পারবে।
+Submit করতে পারবে।
+Submission HR বা নির্ধারিত Reviewer-এর কাছে যাবে।
+Task Status
+Yet to Start
+In Progress
+Pending
+Complete
+Employee নিজের Assigned Tasks দেখতে পারবে। অন্য Employee-এর Private Task Data দেখতে পারবে না।
+Task Management-এর Structure হিসেবে নির্ধারিত Google Sheets Demo-এর Support, Management System এবং Dashboard Tab অনুসরণ করা হবে।
+
+12. MY SALARY & PAYSLIPS
+Employee নিজের Monthly Published Salary Information দেখতে পারবে।
+Employee View
+Basic Salary
+Allowances
+Approved Overtime Payment
+Bonus/Deductions (অনুমোদিত প্রকাশযোগ্য অংশ)
+Net Payable
+Monthly Payslip
+Previous Payslips
+Attendance Bonus-এর নির্দিষ্ট Amount Employee-এর কাছে গোপন থাকবে।
+HR-এর অনুমোদন ছাড়া Salary Record পরিবর্তন করা যাবে না।
+Salary Published Notice পাঠানো হলে Employee Notification পাবে। তবে Notification-এ Salary Amount বা অন্য Employee-এর Salary Details প্রকাশ করা যাবে না।
+Employee কেবল নিজের অনুমোদিত Salary Section থেকে নিজের Salary Details দেখতে পারবে।
+
+13. NOTIFICATION CENTER
+Employee Portal-এ একটি Notification Center থাকবে।
+Notification Types
+Account Approved
+Account Declined
+Leave Approved
+Leave Declined
+Overtime Approved
+Overtime Declined
+New Task Assigned
+Task Deadline Reminder
+Task Feedback
+Salary Published
+HR Announcement
+Holiday Notice
+Important Attendance Notice
+Roster Update
+Shift Change
+Off Day Change
+Individual HR Message
+Notification Delivery
+Notification Portal এবং প্রয়োজন অনুযায়ী Gmail-এ পাঠানো হবে।
+নির্ধারিত Email Notification Types:
+Account Approved
+Leave Approved
+Overtime Approved
+Task Deadline Reminder
+HR Announcement
+Important Attendance Notice
+অন্যান্য Notification-এর ক্ষেত্রে HR Policy ও Notification Settings অনুযায়ী Email Delivery নির্ধারণ করা যাবে।
+Notification History
+Notification Title
+Message
+Notification Type
+Published/Sent Time
+Read/Unread Status
+Delivery Status
+Employee Notification খুললে Read Status সংরক্ষণ হবে।
+Roster-এর ক্ষেত্রে Unread Roster Update Counter আলাদাভাবে Roster Menu-তে দেখাবে। সংশ্লিষ্ট Notification পড়লে Counter কমে যাবে।
+Email Delivery Status ও Notification History সংরক্ষণ করতে হবে।
+
+14. MY PROFILE
+Employee নিজের Profile-এ দেখতে পারবে:
+Name
+Employee ID
+Mobile Number
+Email
+Designation
+Department
+Sub-department (প্রযোজ্য হলে)
+Reporting Manager
+Joining Date
+Assigned Shift
+Sensitive Information সরাসরি পরিবর্তন করা যাবে না।
+পরিবর্তনের প্রয়োজন হলে HR-এর কাছে Profile Correction Request পাঠাতে পারবে।
+Password Change, Forgot Password ও Logout সুবিধা থাকবে।
+
+15. HR PORTAL: MANAGEMENT & ADMINISTRATION
+Employee Portal সম্পূর্ণ পরিকল্পনা ও চূড়ান্ত হওয়ার পর HR Portal তৈরি করা হবে।
+HR Portal-এর Navigation/Sidebar-এ প্রয়োজন অনুযায়ী নিচের Modules থাকবে:
+HR Dashboard
+Employee Management
+Employee Signup Approval
+Department Management
+Designation Management
+Multiple Shift Management
+Roster Management
+Attendance Management
+Attendance Review & Late Login Management
+Break Records
+Leave Management
+Overtime Management
+Attendance Bonus Calculation
+Payroll Management
+Task Management
+Announcements & Notifications
+Google Sheets Integration
+Reports & Export
+Company Settings
+Audit Logs
+HR Account ও Role Management নিরাপদভাবে পরিচালিত হবে। HR-এর সব Role-কে সব Administrative Permission দেওয়া হবে না। অনুমোদিত Role অনুযায়ী Access নিয়ন্ত্রণ করতে হবে।
+15.1 HR Dashboard
+HR Dashboard KPI
+Total Employees
+Pending Applications
+Approved This Month
+Total Applications
+Today's Applications
+Leave Type Distribution
+Applications by Month
+Today's Attendance
+Late Employees
+Employees Currently Working
+Employees on Break
+Overtime Summary
+Monthly Payroll Summary
+HR Approval
+প্রথম সংস্করণে Employee Application-এর সরাসরি HR Approval থাকবে।
+HR প্রয়োজন অনুযায়ী:
+Approve
+Decline
+Correct Information
+Add Internal Notes
+করতে পারবে।
+15.2 Department & Sub-department Management
+HR Portal-এ পৃথক Department Management Module থাকবে।
+Default Department Structure
+Display Order
+Department
+Type
+1
+Supply Chain
+Parent/Regular Department
+2
+Digital Marketing
+Parent/Regular Department
+3
+Accounts
+Parent/Regular Department
+4
+Sales Team
+Parent Department
+4.1
+Direct Sales
+Sub-department
+4.2
+Social Media
+Sub-department
+4.3
+Retention Team
+Sub-department
+4.4
+Courier Team
+Sub-department
+5
+HR
+Protected Department
+6
+CEO
+Protected Department
+
+HR Management Features
+অনুমোদিত HR Role পারবে:
+নতুন Department তৈরি করতে।
+নতুন Sub-department তৈরি করতে।
+Department-এর নাম পরিবর্তন করতে।
+Sub-department-এর নাম পরিবর্তন করতে।
+Department Active/Inactive করতে।
+Sub-department Active/Inactive করতে।
+Department-এর Serial/Display Order পরিবর্তন করতে।
+Sub-department-এর Serial/Display Order পরিবর্তন করতে।
+প্রয়োজন অনুযায়ী Department Structure পরিচালনা করতে।
+Delete & Deactivation Policy
+কোনো Department বা Sub-department-এ Employee যুক্ত থাকলে সরাসরি Delete করা যাবে না।
+সে ক্ষেত্রে Deactivate করতে হবে, যাতে পুরোনো Employee Record, Attendance, Payroll, Task এবং অন্যান্য Historical Data অক্ষত থাকে।
+Employee যুক্ত না থাকলে এবং কোনো Historical Reference না থাকলে অনুমোদিত নিয়মে Remove করার সুবিধা রাখা যেতে পারে।
+Protected Department Rules
+CEO সবসময় সর্বশেষে থাকবে।
+HR থাকবে CEO-এর ঠিক উপরে।
+সাধারণ HR Sorting ব্যবহার করে HR ও CEO-এর অবস্থান পরিবর্তন করা যাবে না।
+শুধু Super Admin-এর বিশেষ Permission থাকলে এই Protected Ordering Rule পরিবর্তন করা যাবে।
+নতুন Signup-এ শুধু Active Department ও Active Sub-department দেখাবে।
+পুরোনো Employee Record-এ Department Deactivate হলেও আগের তথ্য অক্ষত থাকবে।
+15.3 Roster Management
+HR Portal-এ পৃথক Roster Tab/Module থাকবে।
+এই Module থেকে HR Employee-দের জন্য নতুন Roster তৈরি, Edit, Review, Publish এবং প্রয়োজনীয় পরিবর্তন করতে পারবে।
+A. Create New Roster
+HR যখন নতুন Roster তৈরি করবে, তখন প্রথমে Roster কত দিনের হবে তা নির্ধারণ করতে পারবে।
+উদাহরণ:
+7 Days
+14 Days
+21 Days
+28 Days
+Custom Date Range
+Roster-এর Start Date ও End Date নির্ধারণ করা যাবে।
+HR চাইলে কয়েক সপ্তাহের Roster আগেই তৈরি করে রাখতে পারবে।
+B. Employee Sorting
+নতুন Roster তৈরির সময় Employee List স্বয়ংক্রিয়ভাবে সাজানো হবে:
+Department-এর নির্ধারিত Display Order অনুযায়ী।
+একই Department-এর মধ্যে Employee-এর Joining Date অনুযায়ী।
+একই Joining Date হলে নির্ধারিত Stable Sorting Rule অনুসরণ করে।
+Employee Signup-এর Department Serial এবং HR-এর Department Management-এর Display Order অনুসরণ করতে হবে।
+C. Shift Selection
+প্রতিটি Employee-এর প্রতিটি দিনের জন্য HR Dropdown থেকে Shift নির্বাচন করতে পারবে।
+Dropdown Options:
+Morning
+Evening E1
+Evening E2
+Late Evening (LE)
+Split Shift (SS)
+Off
+Roster-এ প্রতিটি দিনের Shift ও Off Day স্পষ্টভাবে দেখা যাবে।
+HR চাইলে একই Employee-এর জন্য পুরো সপ্তাহ বা নির্ধারিত সময়ের প্রতিটি দিনের Shift আলাদাভাবে নির্বাচন করতে পারবে।
+D. Roster Preview & Review
+Publish করার আগে HR সম্পূর্ণ Roster Preview করতে পারবে।
+Preview-তে থাকবে:
+Employee Name
+Employee ID
+Department
+Sub-department
+Joining Date
+প্রতিদিনের Shift
+Off Day
+Roster Date Range
+HR Roster যাচাই করে প্রয়োজনীয় Correction করার পর Publish করতে পারবে।
+E. Staffing Rules & Operational Conflict Warning
+Roster তৈরির সময় Operational Conflict শনাক্ত করার ব্যবস্থা থাকতে হবে।
+HR-এর নির্ধারিত Staffing Rules অনুযায়ী সিস্টেম যাচাই করবে:
+কোনো Department-এ প্রয়োজনের তুলনায় কম Employee আছে কি না।
+একই দিনে কোনো Department বা Sub-department-এ পর্যাপ্ত Employee আছে কি না।
+নির্ধারিত Shift-এ প্রয়োজনীয় জনবল কম আছে কি না।
+Roster-এ কোনো Employee-এর Shift বা Off সংক্রান্ত Conflict আছে কি না।
+একই Employee-এর জন্য একই সময়ে একাধিক অসামঞ্জস্যপূর্ণ Shift Assign হয়েছে কি না।
+কোনো Operational Conflict পাওয়া গেলে Publish করার আগে HR-কে Warning দেখাতে হবে।
+HR প্রয়োজনীয় পরিবর্তন করে পুনরায় যাচাই করতে পারবে।
+Staffing Requirement বা Minimum Staffing সংখ্যা HR-এর নির্ধারিত Rules অনুযায়ী পরিচালিত হবে। সিস্টেম নিজে থেকে কোনো অজানা Staffing Requirement ধরে নেবে না।
+F. Roster Publish & Schedule
+HR Roster তৈরি ও যাচাই করার পর Publish করতে পারবে।
+Publish Options:
+Publish Now
+Schedule Publish
+Schedule Publish নির্বাচন করলে HR নির্দিষ্ট Date ও Time সেট করতে পারবে।
+নির্ধারিত সময় হলে Roster স্বয়ংক্রিয়ভাবে Publish হবে।
+Publish না করা পর্যন্ত Roster Employee Portal-এ দেখা যাবে না।
+G. New Roster Notification Policy
+নতুন সপ্তাহ বা নতুন সময়ের Roster প্রথমবার Publish হলে Employee-দের জন্য আলাদা Roster Update Notification পাঠানো হবে না।
+Employee Roster Menu থেকে নিজের Published Roster দেখতে পারবে।
+H. Roster Change & Notification Policy
+আগে Published Roster-এ পরবর্তীতে কোনো Employee-এর Shift বা Off Day পরিবর্তন হলে সংশ্লিষ্ট Employee Notification পাবে।
+পুরো Roster পরিবর্তন হলেও শুধু যাদের Shift বা Off পরিবর্তন হয়েছে, তারাই Notification পাবে।
+পরিবর্তন মাত্র একজন Employee-এর জন্য হলেও সেই Employee Notification পাবে।
+যাদের Roster পরিবর্তন হয়নি তারা Notification পাবে না।
+Notification Employee-এর Roster Menu Counter-এ গণনা হবে।
+Employee Notification পড়লে Unread Counter কমে যাবে।
+I. Publish All
+HR যখন Roster পরিবর্তন যাচাই করে Publish All করবে:
+সিস্টেম আগের Published Roster-এর সঙ্গে নতুন Roster তুলনা করবে।
+Employee অনুযায়ী Shift ও Off Day পরিবর্তন শনাক্ত করবে।
+শুধু পরিবর্তিত Employee-দের Notification তৈরি করবে।
+পরিবর্তিত Employee-দের Roster Update Counter বাড়বে।
+নতুন Roster সংশ্লিষ্ট Employee-এর Portal-এ Update হবে।
+যাদের কোনো পরিবর্তন হয়নি তাদের Notification পাঠানো হবে না।
+গুরুত্বপূর্ণ: Publish All-এর সময় পরিবর্তিত Employee মাত্র একজন হলেও তাকে Notification পাঠাতে হবে।
+J. Individual Send Option
+HR Roster তৈরি বা Edit করার সময় প্রতিটি Employee-এর Shift Selection-এর নিচে Send Option থাকবে।
+HR চাইলে নির্দিষ্ট Employee-এর Roster Update Send করতে পারবে।
+Send করার আগে Confirmation নিতে হবে।
+Confirmation-এর পর সংশ্লিষ্ট Employee Notification পাবে এবং তার Roster Menu Counter Update হবে।
+K. Roster Change History
+প্রতিটি Roster Version ও Change History সংরক্ষণ করতে হবে।
+Roster ID
+Roster Date Range
+Employee
+Previous Shift/Off
+Updated Shift/Off
+Changed By
+Change Date & Time
+Publish Status
+Notification Status
+পুরোনো Roster মুছে না ফেলে History হিসেবে সংরক্ষণ করতে হবে।
+15.4 Roster Change Request & Approval
+Employee নিজের Roster-এ নির্ধারিত Off Day পরিবর্তন করতে চাইলে Leave Management থেকে Reason সহ Request Submit করবে।
+Shift Change-এর ক্ষেত্রেও একই Approval Workflow অনুসরণ করা হবে।
+HR Request Approve করার সময় নির্বাচন করতে পারবে:
+Auto Update Roster
+Manual Update Roster
+Auto Update: Approval-এর সঙ্গে সংশ্লিষ্ট Roster স্বয়ংক্রিয়ভাবে Update হবে।
+Manual Update: HR নিজে Roster-এ পরিবর্তন করবে।
+Approval, Roster Update এবং Employee Notification-এর History সংরক্ষণ করতে হবে।
+Shift বা Off পরিবর্তনের পর আগের Published Roster-এর সঙ্গে তুলনা করে সংশ্লিষ্ট Employee-কে Notification পাঠাতে হবে।
+15.5 Task Management Dashboard
+HR Portal-এর Task Management Section-এ একটি আধুনিক, Smart এবং Professional Dashboard থাকবে।
+Dashboard-এর Layout ও Data Presentation প্রদত্ত Reference Screenshots অনুসরণ করে তৈরি করতে হবে।
+Dashboard Components
+Total Assigned Tasks
+In Progress Tasks
+Completed Tasks
+Yet to Start Tasks
+Pending Tasks
+Priority-wise Task Summary
+Department-wise Task Summary
+Task Status Distribution
+Overdue Tasks
+Pending Age / Pending Days
+Date-wise Task Summary
+Task List/Table
+Task Reference Link
+Dashboard-এ Screenshot-এ Mark করা Counter/Count-গুলোও দৃশ্যমান রাখতে হবে। প্রদত্ত Screenshot-এর নির্দিষ্ট Count Field ও Layout Reference অনুযায়ী পুনরায় যাচাই করে বাস্তব Task Data থেকে গণনা করতে হবে।
+Date-wise Task Filter
+HR নির্দিষ্ট Date Range নির্বাচন করে Task Data দেখতে পারবে।
+Date Filter-এ থাকবে:
+Start Date
+End Date
+Date
+Month
+Year
+তারিখ বাংলাদেশি Date Format (তারিখ-মাস-বছর) অনুযায়ী প্রদর্শিত হবে।
+Task Data Download
+HR Filter করা Task Data Download করতে পারবে।
+Download-এ থাকবে:
+Task ID
+Task Name
+Department
+Assigned Employee
+Priority
+Start Date
+Due Date
+Task Status
+Complete Date
+Pending Days
+Overdue Status
+Notes
+Reference Link
+Download করা Report-এ Task-এর Reference Link Clickable থাকতে হবে।
+Export Format হিসেবে CSV/Excel সমর্থন করা যেতে পারে।
+Task Dashboard Data Source
+Task Management-এর মূল Google Sheet:
+https://docs.google.com/spreadsheets/d/1BYeXS8TdZ--0XiSNpagb7h6tE9U6rzZnCRP5Uf5ht-U/edit?gid=804686369#gid=804686369
+প্রদত্ত Spreadsheet-এর বিদ্যমান Structure ও Tab যাচাই করে Dashboard-এর Data Mapping করতে হবে।
+Task Data D1-এ সংরক্ষিত ও Backend দ্বারা পরিচালিত হলে Dashboard D1-এর Data ব্যবহার করবে। Google Sheets Integration-এর মাধ্যমে Data Sync হবে।
+15.6 Announcements & Notifications Management
+HR Portal-এ পৃথক Announcements & Notifications Module থাকবে।
+অনুমোদিত HR Role এই Module ব্যবহার করতে পারবে।
+Announcement Types
+General HR Announcement
+Holiday Notice
+Salary Published Notice
+Attendance Notice
+Important Office Notice
+Department-wise Notice
+Sub-department-wise Notice
+Individual Employee Message
+Target Audience
+HR নির্বাচন করতে পারবে:
+All Employees
+Selected Department
+Selected Sub-department
+Selected Employee(s)
+Individual Employee
+Message Features
+Notice Title
+Message Body
+Notification Type
+Target Audience
+Optional Attachment
+Publish Now
+Schedule Publish
+Email Notification Option
+Individual Employee Messaging
+HR চাইলে নির্দিষ্ট একজন Employee-কে ব্যক্তিগত Notice/Message পাঠাতে পারবে।
+এক্ষেত্রে Employee নির্বাচন করে Message লিখে পাঠানো যাবে।
+প্রয়োজনে Employee-এর Official Email-এও Message পাঠানো যাবে।
+Salary Published Notice
+HR Salary Publish করার পর Salary Published Notice পাঠাতে পারবে।
+এই Notice শুধু Salary প্রকাশিত হওয়ার Notification হিসেবে কাজ করবে।
+Employee-এর Salary Details অন্য কোনো Employee বা অননুমোদিত ব্যক্তি দেখতে পারবে না।
+প্রত্যেক Employee শুধু নিজের অনুমোদিত Salary Section থেকে নিজের Salary Details দেখতে পারবে।
+Schedule & History
+HR নির্দিষ্ট Date ও Time দিয়ে Notice Schedule করতে পারবে।
+নির্ধারিত সময় হলে সিস্টেম স্বয়ংক্রিয়ভাবে Publish করবে।
+HR দেখতে পারবে:
+Published Notices
+Scheduled Notices
+Draft Notices
+Recipient List
+Portal Notification Status
+Email Delivery Status
+Read/Unread Status
+Publish Date & Time
+সব Announcement ও Individual Message-এর History সংরক্ষণ করতে হবে।
+15.7 Google Sheets Integration
+HR Portal-এর Sidebar-এ আলাদা Navigation Menu থাকবে:
+Google Sheets Integration
+Employee Portal-এ কোনো Google Sheets Sync, Sheet Link বা Sheet Management থাকবে না।
+শুধু অনুমোদিত HR Role এই Section দেখতে ও ব্যবহার করতে পারবে।
+Integration Dashboard
+Google Sheets Connection Status
+Sync Status
+Last Sync Time
+Manual Sync
+Auto Sync Settings
+Sync Error Logs
+Data Sync History
+HRMS Spreadsheet Link
+Task Management Spreadsheet Link
+Google Sheet Open Option
+Spreadsheet Structure
+Task Management Spreadsheet:
+https://docs.google.com/spreadsheets/d/1BYeXS8TdZ--0XiSNpagb7h6tE9U6rzZnCRP5Uf5ht-U/edit?gid=804686369#gid=804686369
+Main HRMS Spreadsheet:
+https://docs.google.com/spreadsheets/d/14aH8tlWWGh98tgztao1FHrLZn9DzYNScJXVMNhLfe98/edit?usp=sharing
+Google Sheets Integration Section থেকে HR প্রয়োজন অনুযায়ী সংশ্লিষ্ট Sheet সরাসরি Open করতে পারবে।
+Google Sheet Open করার সুবিধা থাকলেও Sheet-এর Access Google Account/Google Drive Permission অনুযায়ী নিয়ন্ত্রিত হবে।
+Synchronization Requirements
+D1 থেকে Google Sheets-এ Data Sync।
+Google Sheets থেকে অনুমোদিত Data Import।
+Employee Information Update।
+Task Create & Update।
+HR Approval Queue।
+Attendance Reports।
+Leave Reports।
+Payroll Reports।
+Roster Data Sync।
+Roster Dropdown Update।
+Announcement/Notification সম্পর্কিত প্রয়োজনীয় Data Sync।
+Sync History।
+Duplicate Detection।
+Error Handling & Retry।
+Sync Rules
+D1 Primary Database থাকবে।
+Google Sheets হবে Controlled Integration Layer।
+Google Sheets থেকে কোনো Data পরিবর্তন হলে Backend Validation ও Permission যাচাই করতে হবে।
+অনুমোদিত Dropdown/Structured Data Entry ব্যবহার করতে হবে।
+Sync Failure হলে Error Log তৈরি হবে।
+Duplicate Data তৈরি হওয়া প্রতিরোধ করতে হবে।
+Sync Retry ও History রাখতে হবে।
+Password, OTP, Authentication Token বা Sensitive Credentials Sheets-এ রাখা যাবে না।
+15.8 HR Role & Permission Management
+HR Portal-এর সব User একই Permission পাবে না।
+Role অনুযায়ী নির্ধারণ করতে হবে:
+কোন Module দেখতে পারবে।
+কোন Data View করতে পারবে।
+কোন Data Create/Edit/Delete করতে পারবে।
+কোন Employee-এর Private Information দেখতে পারবে।
+কোন Announcement পাঠাতে পারবে।
+কে Roster Publish করতে পারবে।
+কে Google Sheets Integration ব্যবহার করতে পারবে।
+কে Payroll ও Attendance Bonus দেখতে পারবে।
+কে Department Structure পরিবর্তন করতে পারবে।
+CEO ও HR-এর Protected Department Ordering পরিবর্তনের মতো বিশেষ Administrative Action শুধু Super Admin Permission দিয়ে করা যাবে।
+
+16. GOOGLE SHEETS INTEGRATION: DATA STRUCTURE & WORKFLOW
+Google Sheets-এর ব্যবহার হবে HR-এর অনুমোদিত Administrative Operations, Reporting এবং Data Synchronization-এর জন্য।
+Main HRMS Spreadsheet
+Main HRMS Spreadsheet-এ প্রয়োজন অনুযায়ী নিচের Data রাখা হবে:
+Employee
+Attendance
+Leave
+Overtime
+Payroll
+HR Operations
+Roster
+Task Management Spreadsheet
+Task Management Spreadsheet-এর বিদ্যমান Tab ও Structure অনুসরণ করতে হবে:
+Support
+Management System
+Dashboard
+Roster Tab
+Task Management Sheet-এর পাশাপাশি প্রয়োজনীয় Roster Data-এর জন্য Roster নামে আলাদা Tab থাকবে।
+Roster Sheet Data
+Roster Tab-এ থাকতে পারে:
+Roster ID
+Roster Version
+Employee ID
+Employee Name
+Department
+Sub-department
+Roster Date
+Shift
+Off Day
+Publish Status
+Updated By
+Updated At
+Roster Sheet Update Rules
+HR Portal থেকে Roster Create/Update/Publish হলে Google Sheets-এর Roster Tab-এ Data Sync হবে।
+Google Sheets-এ Dropdown ব্যবহার করে অনুমোদিত Shift ও Off নির্বাচন করা যাবে।
+Dropdown Options হবে Morning, Evening E1, Evening E2, Late Evening (LE), Split Shift (SS), Off।
+Sheet থেকে কোনো অনুমোদিত Roster Change হলে Backend Validation-এর মাধ্যমে তা কার্যকর হবে।
+Sheet-এর Dropdown Data Validation ও অনুমোদিত Employee/Department Mapping ব্যবহার করতে হবে।
+একই Tab-এ সর্বশেষ Updated Roster উপরের দিকে থাকবে।
+পুরোনো Roster নিচের দিকে থাকবে।
+পুরোনো Roster মুছে ফেলা যাবে না; History হিসেবে সংরক্ষণ করতে হবে।
+Sheet থেকে করা Change-এর Actor, Timestamp এবং Before/After Value সংরক্ষণ করতে হবে।
+Google Sheets Sync Security
+Google Sheets-এর কোনো পরিবর্তন সরাসরি D1-এর গুরুত্বপূর্ণ Data পরিবর্তন করবে না।
+প্রথমে Backend Validation, Role Permission, Duplicate Check এবং Business Rules যাচাই করতে হবে।
+তারপর অনুমোদিত হলে D1 Update হবে।
+
+17. UI/UX DESIGN REQUIREMENTS
+BRONNE HRMS-এর Design হবে Premium Enterprise UI-এর সঙ্গে iOS-inspired Visual Experience-এর সমন্বয়।
+Design Direction
+Modern Minimalist Interface
+Liquid-inspired UI
+iOS-style Smooth Interactions
+Clean Typography
+Balanced White Space
+Soft Shadows
+Premium Cards
+Subtle Gradients
+Consistent Iconography
+Professional Data Visualization
+Roster UI Design
+Employee Roster দেখতে খুবই Smart, Modern এবং সহজবোধ্য হতে হবে।
+Roster View-তে:
+7-Day Roster Overview
+Date & Day
+Assigned Shift
+Off Day
+Shift Color/Visual Indicator
+Same-day Team Shift Overview
+Employee-এর নিজের Shift Highlight
+Roster Update Indicator
+Unread Update Counter
+একই দিনে কার কার Shift আছে তা Employee দেখতে পারবে।
+Employee নিজের Roster দেখতে পারবে এবং একই দিনের অন্যান্য Employee-এর Shift Information দেখতে পারবে। তবে প্রয়োজনীয় তথ্যের বাইরে অন্য Employee-এর Private Information প্রকাশ করা যাবে না।
+Roster Mobile ও Desktop উভয় Device-এ সুন্দরভাবে Display হতে হবে।
+Task Dashboard UI
+HR Task Management Dashboard প্রদত্ত Screenshot-এর Layout ও Mark করা Counter অনুসরণ করে তৈরি করতে হবে।
+Dashboard হবে:
+Modern
+Data-focused
+Easy to Filter
+Responsive
+Download-friendly
+Clear KPI Cards
+Professional Charts & Tables
+Animation
+Smooth Page Transitions
+Liquid Micro Interactions
+Animated Counters
+Smooth Button Feedback
+Subtle Hover Effects
+Loading Skeletons
+Smooth Modal Transitions
+Responsive Navigation
+অপ্রয়োজনীয় Animation, অতিরিক্ত Glassmorphism ও ভারী Visual Effects পরিহার করতে হবে।
+Reduced Motion Accessibility রাখতে হবে।
+Responsive Design
+Desktop
+Laptop
+Tablet
+Android Mobile
+iPhone
+সব Device-এ ব্যবহারযোগ্য হতে হবে।
+Desktop-এ Sidebar Navigation এবং Mobile-এ Bottom Navigation থাকবে।
+
+18. SPEED, ACCURACY & SECURITY
+এই Project-এর সর্বোচ্চ Technical Priorities:
+Performance
+Accuracy
+Security
+Performance
+Fast Initial Loading
+Optimized Assets
+Code Splitting
+Minimal API Calls
+Efficient Database Queries
+Caching
+Lightweight Animations
+Optimized File Delivery
+Efficient Data Sync
+Responsive UI
+Performance শুধু অনুমানের ভিত্তিতে নয়, বাস্তব Testing ও Measurement-এর মাধ্যমে যাচাই করতে হবে।
+Accuracy
+Server-side Time Calculation
+Timezone Consistency
+Duplicate Session Prevention
+Transaction-safe Data Updates
+Attendance Reconciliation
+Payroll Verification
+Roster Conflict Detection
+Reliable Notification Delivery
+Automated Testing
+Audit History
+Security
+Secure Password Hashing
+Email OTP Verification
+Role-Based Access Control
+Secure Session Management
+API Authorization
+Rate Limiting
+Input Validation
+Secure File Upload
+Private File Storage
+Audit Logs
+Data Backup & Recovery
+Sensitive Data Protection
+Employee Data Isolation
+Employee কখনো অন্য Employee-এর Private Information দেখতে পারবে না।
+HR-এর অনুমোদিত Role ছাড়া কেউ HR Portal-এর Restricted Module ব্যবহার করতে পারবে না।
+Google Sheets Integration, Roster Management, Payroll, Attendance এবং File Access সবকিছু Backend Permission ও Validation-এর মাধ্যমে পরিচালিত হবে।
+Security Objective: GitHub, Cloudflare এবং Database-এ সংরক্ষিত Data অননুমোদিত Access, Data Theft এবং Cyber Attack থেকে যথাসম্ভব সুরক্ষিত রাখতে হবে।
+কোনো System-কে শতভাগ Unhackable বলা যায় না। তাই Security Testing, Access Control, Backup, Monitoring এবং নিয়মিত Maintenance রাখতে হবে।
+
+19. DEVELOPMENT ROADMAP
+Development শুরু হবে সব Planning ও Documentation চূড়ান্ত হওয়ার পরে।
+Phase
+Work
+01
+Complete Employee UI/UX Design
+02
+Employee Database Schema
+03
+Employee Authentication
+04
+Department & Employee Signup
+05
+Attendance & Shift Engine
+06
+Break Management
+07
+Roster Management
+08
+Leave Management
+09
+Overtime Management
+10
+Employee Task Management
+11
+Employee Payroll View
+12
+Notifications & PWA
+13
+HR Portal UI/UX
+14
+HR Database & API Integration
+15
+Department & Role Management
+16
+HR Roster Management
+17
+HR Task Dashboard
+18
+Announcements & Notifications
+19
+Google Sheets Integration
+20
+Security & Performance Testing
+21
+Final Deployment
+
+প্রতিটি Phase-এর জন্য আলাদা Testing ও Acceptance Criteria থাকবে।
+প্রতিটি Feature বাস্তব Employee/HR Workflow অনুযায়ী পরীক্ষা করার পর Production-এ Release করতে হবে।
+
+20. FREE DEVELOPMENT POLICY
+Project-এর লক্ষ্য হবে Zero Subscription Cost-এ Development ও Deployment।
+শুধু Free Tier ও Open-source Technology ব্যবহার করার চেষ্টা করা হবে।
+Preferred Services
+GitHub Free
+Cloudflare Free Plans
+Cloudflare D1 Free Tier
+Cloudflare R2 Free Allowance
+Google Sheets API
+Open-source Libraries
+PWA
+Free-tier Transactional Email Service (যদি উপযুক্ত হয়)
+Free-tier Policy
+Free Tier-এর বর্তমান Limits যাচাই করতে হবে।
+Usage Monitoring রাখতে হবে।
+Storage, API Request, Database Query এবং Email Sending Limit পর্যবেক্ষণ করতে হবে।
+কোনো Paid Subscription বা Paid API ব্যবহার করার আগে অনুমোদন নিতে হবে।
+Free Quota অতিক্রম করলে সম্ভাব্য Service Impact বা Cost সম্পর্কে আগে জানাতে হবে।
+Free-tier সুবিধা ভবিষ্যতে পরিবর্তিত হতে পারে, তাই দীর্ঘমেয়াদে সম্পূর্ণ বিনামূল্যে থাকার নিশ্চয়তা দেওয়া যাবে না।
+
+21. FINAL PROJECT PRINCIPLES
+BRONNE HRMS তৈরির সময় নিচের নিয়মগুলো বাধ্যতামূলকভাবে অনুসরণ করতে হবে:
+Employee Portal ও HR Portal একই Design System অনুসরণ করবে, তবে প্রয়োজন অনুযায়ী সামান্য UI Difference থাকতে পারবে।
+Employee Portal প্রথমে সম্পূর্ণ পরিকল্পনা করা হবে।
+HR Portal পরে আলাদাভাবে পরিকল্পনা করা হবে।
+দুটি Portal একই Secure Backend ও Database ব্যবহার করবে।
+D1 হবে Primary Database।
+Google Sheets হবে Integration Layer, Primary Database নয়।
+Employee Portal-এ Google Sheets Integration থাকবে না।
+HR Portal-এ Google Sheets Integration আলাদা Sidebar Menu হিসেবে থাকবে।
+Department ও Sub-department HR Portal থেকে পরিচালিত হবে।
+CEO ও HR-এর Protected Display Order সাধারণ HR Sorting দিয়ে পরিবর্তন করা যাবে না।
+Roster Employee Portal ও HR Portal উভয় জায়গায় থাকবে।
+Roster Publish ও Change Notification নির্ধারিত Rules অনুসরণ করবে।
+Task Dashboard প্রদত্ত Reference Screenshot অনুযায়ী তৈরি হবে।
+HR Announcement, Holiday Notice ও Individual Employee Messaging থাকবে।
+File Storage-এর জন্য Private R2 Bucket প্রাথমিকভাবে ব্যবহার করা হবে।
+কোনো গুরুত্বপূর্ণ Attendance বা Payroll Calculation Client-side-এর ওপর নির্ভর করবে না।
+প্রতিটি গুরুত্বপূর্ণ Action-এর Audit History থাকবে।
+Employee কখনো অন্য Employee-এর Private Information দেখতে পারবে না।
+অপ্রয়োজনীয় Feature বা Animation দিয়ে System ভারী করা যাবে না।
+Mobile ও Desktop উভয় জায়গায় Super Smooth Experience নিশ্চিত করতে হবে।
+Desktop-এ Bangladesh Time অনুযায়ী Clock থাকবে, যেখানে তারিখ, মাস, বছর এবং Seconds দেখা যাবে।
+কোনো Feature Testing ছাড়া Production-এ Release করা যাবে না।
+Backup, Security Monitoring এবং Data Recovery ব্যবস্থা রাখতে হবে।
+সব গুরুত্বপূর্ণ Administrative Action অনুমোদিত Role ও Backend Validation-এর মাধ্যমে পরিচালিত হবে।
+
+FINAL VISION
+BRONNE HRMS শুধু একটি Attendance Website হবে না।
+এটি হবে BRONNE Limited-এর একটি সম্পূর্ণ Internal Workforce Management Platform, যেখানে Employee-এর দৈনন্দিন কাজ থেকে শুরু করে HR-এর Administrative Operations পর্যন্ত সবকিছু একটি Centralized System-এর মাধ্যমে পরিচালিত হবে।
+এখানে Attendance, Shift, Split Shift, Roster, Leave, Overtime, Task, Payroll, Announcement, Notification, Department Management এবং Google Sheets Integration একটি সমন্বিত Platform-এর মাধ্যমে পরিচালিত হবে।
+
+
+Core Vision:
+A ultra super fast, intelligent, secure, liquid, modern and beautifully designed workforce management platform that feels effortless to use.
+Project Priority:
+Accuracy → Security → Performance → User Experience → Scalability.
+
+
+
+উপরের তথ্য অনুযায়ী নির্ভুল্ভাবে বানিয়ে দাও।

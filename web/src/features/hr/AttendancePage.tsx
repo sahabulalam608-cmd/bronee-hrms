@@ -181,7 +181,7 @@ export function AttendancePage() {
     <div className="space-y-5">
       <PageHeader
         title="Attendance Management"
-        subtitle="Attendance register with punch times, working hours and verification status."
+        subtitle={`Attendance register with punch times, working hours and verification status · Showing ${formatDate(range.from)} – ${formatDate(range.to)}`}
         actions={
           <button type="button" className="btn-secondary btn-sm" onClick={downloadCsvFile}>
             <Download size={15} />

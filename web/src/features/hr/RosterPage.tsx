@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CalendarDays,
@@ -7,8 +7,10 @@ import {
   Filter,
   History,
   PencilLine,
+  Pencil,
   Send,
   Sparkles,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -58,6 +60,8 @@ export function RosterPage() {
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [startDate, setStartDate] = useState(todayBD());
   const [endDate, setEndDate] = useState(addDays(todayBD(), 6));
   const [assignments, setAssignments] = useState<Record<string, Record<string, string>>>({});
@@ -111,6 +115,38 @@ export function RosterPage() {
     () => (versions ?? []).find((version) => version.id === selectedId) ?? null,
     [versions, selectedId],
   );
+
+  /**
+   * The grid follows the version on screen: its own days, from the first day to
+   * the last, so nobody has to guess who is on duty on which date.
+   */
+  const snappedVersion = useRef<string | null>(null);
+  useEffect(() => {
+    const version = (versions ?? []).find((v) => v.id === selectedId);
+    if (!version || snappedVersion.current === version.id) return;
+    snappedVersion.current = version.id;
+    setRange({
+      mode: 'custom',
+      monthKey: '',
+      from: version.startDate,
+      to: version.endDate,
+      label: `${formatDate(version.startDate)} – ${formatDate(version.endDate)}`,
+    });
+  }, [selectedId, versions]);
+
+  /** The days of the roster window the modal is working on. */
+  const modalDates = useMemo(() => {
+    const list: string[] = [];
+    if (!startDate || !endDate) return list;
+    let cursor = startDate;
+    let guard = 0;
+    while (cursor <= endDate && guard < 62) {
+      list.push(cursor);
+      cursor = addDays(cursor, 1);
+      guard += 1;
+    }
+    return list;
+  }, [startDate, endDate]);
 
   /** The roster days inside the chosen window. */
   const dates = useMemo(() => {
@@ -234,14 +270,6 @@ export function RosterPage() {
     };
   }, [versions, changeRequests]);
 
-  const rosterEmployees = useMemo(() => {
-    const map = new Map<string, EntryRow>();
-    for (const entry of (entries ?? []) as EntryRow[]) {
-      if (!map.has(entry.employeeId)) map.set(entry.employeeId, entry);
-    }
-    return Array.from(map.values());
-  }, [entries]);
-
   const shortfalls = useMemo(
     () => (conflicts ?? []).filter((row) => row.shortfall > 0),
     [conflicts],
@@ -286,9 +314,53 @@ export function RosterPage() {
     const next: Record<string, Record<string, string>> = {};
     for (const employee of sortedEmployees) {
       next[employee.id] = {};
-      for (const date of dates) next[employee.id][date] = employee.shiftCode;
+      for (const date of modalDates) next[employee.id][date] = employee.shiftCode;
     }
     setAssignments(next);
+  }
+
+  /** Open the modal on the draft that is on screen, with its shifts filled in. */
+  function openEditDraft() {
+    if (!selected) return;
+    const span: string[] = [];
+    let cursor = selected.startDate;
+    let guard = 0;
+    while (cursor <= selected.endDate && guard < 62) {
+      span.push(cursor);
+      cursor = addDays(cursor, 1);
+      guard += 1;
+    }
+    const next: Record<string, Record<string, string>> = {};
+    for (const employee of sortedEmployees) {
+      next[employee.id] = {};
+      for (const date of span) {
+        next[employee.id][date] = editableMatrix.get(employee.id)?.get(date) ?? employee.shiftCode;
+      }
+    }
+    setEditingId(selected.id);
+    setStartDate(selected.startDate);
+    setEndDate(selected.endDate);
+    setAssignments(next);
+    setCreateOpen(true);
+  }
+
+  /** A draft can be removed; a published roster never can. */
+  async function deleteDraft() {
+    if (!selected) return;
+    setSaving(true);
+    try {
+      await api.deleteRoster(selected.id);
+      toast.success('Draft deleted', `Version ${selected.version} was removed.`);
+      setDeleteOpen(false);
+      setSelectedId(null);
+      snappedVersion.current = null;
+      reload();
+      reloadEntries();
+    } catch (err) {
+      toast.error('Could not delete the draft', err instanceof Error ? err.message : undefined);
+    } finally {
+      setSaving(false);
+    }
   }
 
   /** A new draft starts as a copy of the version currently on screen. */
@@ -329,30 +401,35 @@ export function RosterPage() {
       toast.error('Choose a valid date range');
       return;
     }
-    if (assignments && Object.keys(assignments).length > 0) {
-      const created = await api.createRoster({ startDate, endDate, assignments });
-      toast.success('Roster created', `Version ${created.version} saved as a draft.`);
-      setCreateOpen(false);
-      setAssignments({});
-      reload();
-      setSelectedId(created.id);
-      return;
-    }
     const next: Record<string, Record<string, string>> = {};
     for (const employee of sortedEmployees) {
       next[employee.id] = {};
-      for (const date of dates) next[employee.id][date] = employee.shiftCode;
+      for (const date of modalDates) {
+        next[employee.id][date] = assignments[employee.id]?.[date] ?? employee.shiftCode;
+      }
     }
     setSaving(true);
     try {
+      if (editingId) {
+        await api.updateRoster(editingId, next, { startDate, endDate });
+        toast.success('Draft updated', `Version ${selected?.version ?? ''} saved.`);
+        setCreateOpen(false);
+        setEditingId(null);
+        setAssignments({});
+        snappedVersion.current = null;
+        reload();
+        reloadEntries();
+        return;
+      }
       const created = await api.createRoster({ startDate, endDate, assignments: next });
       toast.success('Roster created', `Version ${created.version} saved as a draft.`);
       setCreateOpen(false);
+      setEditingId(null);
       setAssignments({});
       reload();
       setSelectedId(created.id);
     } catch (err) {
-      toast.error('Could not create the roster', err instanceof Error ? err.message : undefined);
+      toast.error('Could not save the roster', err instanceof Error ? err.message : undefined);
     } finally {
       setSaving(false);
     }
@@ -802,6 +879,30 @@ export function RosterPage() {
                   }`
                 : 'No roster version selected'
             }
+            action={
+              selected && editable ? (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={openEditDraft}
+                    disabled={saving}
+                  >
+                    <Pencil size={14} />
+                    Edit draft
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-danger btn-sm"
+                    onClick={() => setDeleteOpen(true)}
+                    disabled={saving}
+                  >
+                    <Trash2 size={14} />
+                    Delete draft
+                  </button>
+                </div>
+              ) : undefined
+            }
             padded={false}
           >
             {!selected ? (
@@ -930,7 +1031,7 @@ export function RosterPage() {
           </SectionCard>
 
           {selected && (
-            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,380px)]">
+            <div className="grid gap-4">
               <SectionCard
                 title="Staffing check"
                 subtitle="Minimum staffing rules evaluated against this roster version"
@@ -968,41 +1069,6 @@ export function RosterPage() {
                 )}
               </SectionCard>
 
-              <SectionCard
-                title="Notify employees"
-                subtitle="Send an individual roster update to a single employee"
-                padded={false}
-        numberingToggle
-      >
-                {rosterEmployees.length === 0 ? (
-                  <p className="px-5 py-8 text-center text-[13px] text-ink-muted">
-                    No employees in this roster.
-                  </p>
-                ) : (
-                  <ul className="serial-list divide-y divide-line">
-                    {rosterEmployees.map((entry) => (
-                      <li key={entry.employeeId} className="flex items-center gap-3 px-5 py-3">
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[13.5px] font-medium text-ink">
-                            {entry.employeeName}
-                          </span>
-                          <span className="block truncate text-[12px] text-ink-muted">
-                            {entry.departmentName} · {entry.employeeCode}
-                          </span>
-                        </span>
-                        <button
-                          type="button"
-                          className="btn-secondary btn-sm"
-                          onClick={() => setSendEmployee({ id: entry.employeeId, name: entry.employeeName })}
-                        >
-                          <Send size={14} />
-                          Send update
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </SectionCard>
             </div>
           )}
         </div>
@@ -1068,8 +1134,12 @@ export function RosterPage() {
       <Modal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        title="Create roster"
-        description="Choose the roster window, then set the shift for every employee and day."
+        title={editingId ? 'Edit roster draft' : 'Create roster'}
+        description={
+          editingId
+            ? 'Change the window or the shift of any employee, then save the draft.'
+            : 'Choose the roster window, then set the shift for every employee and day.'
+        }
         size="xl"
         footer={
           <>
@@ -1077,7 +1147,7 @@ export function RosterPage() {
               Cancel
             </button>
             <button type="button" className="btn-primary" onClick={() => void createRoster()} disabled={saving}>
-              {saving ? 'Creating…' : 'Create draft roster'}
+              {saving ? 'Saving…' : editingId ? 'Save draft' : 'Create draft roster'}
             </button>
           </>
         }
@@ -1123,7 +1193,7 @@ export function RosterPage() {
               <thead>
                 <tr className="table-head">
                   <th className="sticky left-0 z-10 bg-surface-raised px-3 py-2.5 text-left">Employee</th>
-                  {dates.map((date) => (
+                  {modalDates.map((date) => (
                     <th key={date} className="px-2 py-2.5 text-center whitespace-nowrap">
                       {formatDate(date)}
                     </th>
@@ -1139,7 +1209,7 @@ export function RosterPage() {
                         {employee.departmentName} · {employee.employeeId}
                       </span>
                     </td>
-                    {dates.map((date) => (
+                    {modalDates.map((date) => (
                       <td key={date} className="px-1.5 py-1.5">
                         <select
                           aria-label={`Shift for ${employee.fullName} on ${date}`}
@@ -1161,7 +1231,7 @@ export function RosterPage() {
             </table>
           </div>
           <p className="text-[12px] text-ink-muted">
-            {dates.length} day{dates.length === 1 ? '' : 's'} × {sortedEmployees.length} employees · employees are
+            {modalDates.length} day{modalDates.length === 1 ? '' : 's'} × {sortedEmployees.length} employees · employees are
             sorted by department display order and joining date.
           </p>
         </div>
@@ -1219,6 +1289,21 @@ export function RosterPage() {
 
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        onConfirm={() => void deleteDraft()}
+        title="Delete this draft roster?"
+        message={
+          selected
+            ? `Version ${selected.version} and the shifts in it will be removed. A published roster can never be deleted.`
+            : undefined
+        }
+        confirmLabel="Delete draft"
+        tone="danger"
+        loading={saving}
+      />
 
       <ConfirmDialog
         open={publishConfirm}

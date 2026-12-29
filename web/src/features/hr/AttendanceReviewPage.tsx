@@ -296,7 +296,7 @@ export function AttendanceReviewPage() {
     <div className="space-y-5">
       <PageHeader
         title="Attendance Review & Late Login"
-        subtitle="Records waiting for an HR decision — verification, late status and manual corrections."
+        subtitle={`Records waiting for an HR decision — verification, late status and manual corrections · Showing ${formatDate(range.from)} – ${formatDate(range.to)}`}
         actions={
           <button type="button" className="btn-secondary btn-sm" onClick={downloadCsvFile}>
             <Download size={15} />

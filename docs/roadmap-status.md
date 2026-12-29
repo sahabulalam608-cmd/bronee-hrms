@@ -30,7 +30,7 @@ Legend: ✅ implemented · 🔶 implemented with a documented limitation · ⬜ 
 | 13 | HR Portal UI/UX | ✅ | Same design system as the Employee Portal with a denser operational layout. |
 | 14 | HR database & API integration | ✅ | Hono + Drizzle + D1; the full `/api/hr/*` surface with per-route permission checks. |
 | 15 | Department & role management | ✅ | Department tree, sub-departments, protected ordering (HR directly above CEO, both last), deactivate-not-delete policy, role → permission matrix. |
-| 16 | HR roster management | ✅ | Create / edit / preview / publish / schedule, change diffing with notification only for changed employees, per-employee send with confirmation from the **Individual Send** column and the *Notify employees* card, staffing conflict warnings, version history. A published roster is versioned: **Edit published roster** copies it into a new editable version rather than editing it in place. |
+| 16 | HR roster management | ✅ | Create / edit / preview / publish / schedule, change diffing with notification only for changed employees, per-employee send with confirmation from the **Individual Send** column of the grid, staffing conflict warnings, version history. The grid follows the version on screen and shows that version's own days, so every duty and shift is visible at a glance; a draft carries **Edit draft** and **Delete draft**. A published roster is versioned: **Edit published roster** copies it into a new editable version rather than editing it in place, and a published roster is never deleted. |
 | 17 | HR task dashboard | ✅ | KPI cards, priority/department/status breakdowns, overdue and pending-age buckets, date filter, CSV/Excel export with clickable reference links. |
 | 18 | Announcements & notifications | ✅ | 8 announcement types, audience targeting, schedule, email option, individual employee messaging, history and delivery status. |
 | 19 | Google Sheets integration | ✅ | Service-account auth, both spreadsheets, tab registry, validated pull and push, duplicate detection, retry/error log, credential-column refusal. |
@@ -86,7 +86,7 @@ served by `vite preview`), driven by a real Chromium browser through Playwright.
 | Production build | `cd web && npx vite build` | succeeds, 2 604 modules, PWA service worker generated (22 precached entries) |
 | Worker bundle | `cd worker && npx wrangler deploy --dry-run` | bundles, 994 KiB / 205 KiB gzip, no configuration warnings |
 
-### Browser tests — `tests/` (406 checks, all passing)
+### Browser tests — `tests/` (411 checks, all passing)
 
 | Suite | Checks | Covers |
 |---|---|---|
@@ -101,7 +101,7 @@ served by `vite preview`), driven by a real Chromium browser through Playwright.
 | `tests/test_round12.py` | 17 | The task reference reading as a short label instead of a raw sheet address, the pending-days column centred, HR issuing a one-time password reset code, and the employee setting a new password with it inside the 30-minute window. |
 | `tests/test_round13.py` | 15 | The visible **Reset password** action in Employee Management, the reset mail carrying the one-time setup link and its 30-minute window, the sign-in page without a self-service set-password step, and the service worker taking a new build over at once. |
 | `tests/test_round14.py` | 66 | The trimmed *Forgot Password* page pointing to HR with no walkthrough, the reset mail carrying the whole English instruction, and the one brand lockup on the sign-in, sign-up and password pages and in both portal sidebars, with the glyph floating and never turning. |
-| `tests/test_round15.py` | 84 | The old brand gone from every shipped file, the new demo password opening every account and the old one opening none, the shared week/month/custom filter and the employee search on all six HR modules, every CSV download matching the rows on screen, the Leave and Overtime **History** tabs, and the team roster cut back to eight days. |
+| `tests/test_round15.py` | 93 | The old brand gone from every shipped file, the new demo password opening every account and the old one opening none, the shared week/month/custom filter and the employee search on all six HR modules, every CSV download matching the rows on screen, the Leave and Overtime **History** tabs, and the team roster cut back to eight days. |
 | `tests/test_mail_transport.py` | 5 | The three outbound mail routes of the Worker — SMTP first, the Cloudflare email binding next, the simulated log last — and a clean failure when the SMTP server cannot be reached. |
 
 All thirteen suites report **zero console errors and zero page errors**, both against

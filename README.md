@@ -101,12 +101,18 @@ monthly late-day count.
 **Roster.** Versioned. Publishing compares against the previous published roster and
 notifies **only** the employees whose shift or off day actually changed. A published
 roster is never edited in place — **Edit published roster** copies it into a new
-editable version, so the versioning rule and the change history both hold. Per-employee
-send is available from the **Individual Send** column of the grid and from the
-*Notify employees* card, both with a confirmation step. Conflict warnings come from
+editable version, so the versioning rule and the change history both hold. The grid
+follows the version on screen: it shows that version's own days, so who is on duty
+and which shift on which date is always visible, and a draft carries **Edit draft**
+and **Delete draft** of its own. Per-employee send is available from the **Individual
+Send** column of the grid, with a confirmation step. Conflict warnings come from
 HR-configured minimum staffing rules — the system never invents a staffing requirement.
 Off-day and shift changes can be applied automatically or left as *Manual update
 required*.
+
+**Dates on screen.** The Attendance register, the Attendance Review queue and every
+other dated list say which dates they are showing — *Showing 01 Dec 2026 – 31 Dec
+2026* — so the period is never a guess.
 
 **Shared filters and CSV.** Every HR list that reads dated records wears the same
 filter bar: a **Period** picker — *This week* (Saturday to Friday), *This month*, a
@@ -192,7 +198,7 @@ mark is visible in every viewport.
 ## Verification
 
 The production build was driven by a real Chromium browser through Playwright —
-**406 checks, all passing, zero console or page errors**, against both the local
+**411 checks, all passing, zero console or page errors**, against both the local
 preview server and the deployed site:
 
 | Suite | Checks | Covers |
@@ -208,7 +214,7 @@ preview server and the deployed site:
 | `tests/test_round12.py` | 17 | The task reference reading as a short label instead of a raw sheet address, the pending-days column centred, HR issuing a one-time password reset code, and the employee setting a new password with it inside the 30-minute window |
 | `tests/test_round13.py` | 15 | The visible "Reset password" action in Employee Management, the reset mail carrying the one-time setup link and its 30-minute window, the sign-in page without a self-service set-password step, and the service worker taking a new build over at once |
 | `tests/test_round14.py` | 66 | The trimmed *Forgot Password* page pointing to HR with no walkthrough, the reset mail carrying the whole English instruction, and the one brand lockup — the mark inside its rotating gradient ring — on the sign-in, sign-up and password pages and in both portal sidebars, with the glyph floating and never turning |
-| `tests/test_round15.py` | 84 | The old brand gone from every shipped file, the new demo password opening every account and the old one opening none, the shared week/month/custom filter and the employee search on all six HR modules, every CSV download matching the rows on screen, the Leave and Overtime **History** tabs, and the team roster cut back to eight days |
+| `tests/test_round15.py` | 93 | The old brand gone from every shipped file, the new demo password opening every account and the old one opening none, the shared week/month/custom filter and the employee search on all six HR modules, every CSV download matching the rows on screen, the Leave and Overtime **History** tabs, and the team roster cut back to eight days |
 | `tests/test_mail_transport.py` | 5 | The three outbound mail routes of the Worker — SMTP first, the Cloudflare email binding next, the simulated log last — and a clean failure when the SMTP server cannot be reached |
 
 ```bash

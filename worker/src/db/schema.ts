@@ -61,6 +61,8 @@ export const employees = sqliteTable(
     baseSalary: integer('base_salary'),
     allowances: integer('allowances'),
     profilePhotoKey: text('profile_photo_key'),
+    hrAccess: integer('hr_access', { mode: 'boolean' }).notNull().default(false),
+    hrAccessUntil: text('hr_access_until'),
     createdAt: text('created_at').notNull(),
   },
   (table) => ({
@@ -154,6 +156,7 @@ export const rosters = sqliteTable(
   {
     id: text('id').primaryKey(),
     version: integer('version').notNull(),
+    name: text('name'),
     startDate: text('start_date').notNull(),
     endDate: text('end_date').notNull(),
     status: text('status').notNull().default('Draft'),

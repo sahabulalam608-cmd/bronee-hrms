@@ -1,4 +1,6 @@
 import { Suspense, lazy } from 'react';
+import { SwipeDock } from '@/components/ui/swipe-dock';
+import { ViewToggle } from '@/components/ui/view-toggle';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from '@/features/auth/AuthProvider';
 import { LoginPage } from '@/features/auth/LoginPage';
@@ -57,7 +59,8 @@ function RequirePortal({
 
   if (loading) return <PageLoader />;
   if (!user) return <Navigate to="/login" state={{ from: location.pathname }} replace />;
-  if (user.portal !== portal) {
+  const allowed = portal === 'HR' ? user.portal === 'HR' || user.hrAccess : user.portal === portal;
+  if (!allowed) {
     return <Navigate to={user.portal === 'HR' ? '/hr/dashboard' : '/employee/dashboard'} replace />;
   }
   return <>{children}</>;
@@ -74,6 +77,8 @@ export default function App() {
   return (
     <ToastProvider>
       <AuthProvider>
+        <SwipeDock />
+        <ViewToggle />
         <Suspense fallback={<PageLoader />}>
           <Routes>
             <Route path="/login" element={<LoginPage />} />

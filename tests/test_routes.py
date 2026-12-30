@@ -131,7 +131,7 @@ def run() -> int:
         page.screenshot(path=f"{OUT}/01-login.png", full_page=True)
 
         # ---------------- HR portal ----------------
-        page.fill('input[type="email"]', "hr@bronneltd.com")
+        page.fill('input[type="email"]', "bronneltd@gmail.com")
         page.fill('input[type="password"]', "Bronne@2026")
         page.click('button:has-text("Login")')
         page.wait_for_url("**/hr/**", timeout=15000)
@@ -189,7 +189,7 @@ def run() -> int:
         mobile.goto(f"{BASE}/login", wait_until="networkidle")
         mobile.wait_for_timeout(700)
         mobile.screenshot(path=f"{OUT}/mobile-login.png", full_page=True)
-        mobile.fill('input[type="email"]', "hr@bronneltd.com")
+        mobile.fill('input[type="email"]', "bronneltd@gmail.com")
         mobile.fill('input[type="password"]', "Bronne@2026")
         mobile.click('button:has-text("Login")')
         mobile.wait_for_url("**/hr/**", timeout=15000)

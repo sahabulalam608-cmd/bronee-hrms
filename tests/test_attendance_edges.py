@@ -32,7 +32,7 @@ INSIDE_WINDOW = datetime.datetime(2026, 11, 13, 8, 0, 30)
 AFTER_WINDOW = datetime.datetime(2026, 11, 13, 8, 5, 0)
 
 EMPLOYEE = "ismailhossainm712@gmail.com"
-HR = "hr@bronneltd.com"
+HR = "bronneltd@gmail.com"
 
 results: list[tuple[str, bool, str]] = []
 

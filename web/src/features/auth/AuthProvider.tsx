@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '@/lib/api';
 import type { SessionUser } from '@shared/types';
 
@@ -38,9 +38,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // re-read on navigation and on return to the tab, so granted or removed HR access shows up
+  const { pathname } = useLocation();
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+    const onFocus = () => void refresh();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [refresh, pathname]);
 
   const signIn = useCallback(
     async (email: string, password: string) => {

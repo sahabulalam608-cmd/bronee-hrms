@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { ArrowRight, Bell, ChevronDown, LogOut, Menu, ShieldCheck, User } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { api } from '@/lib/api';
@@ -35,6 +35,7 @@ export function TopBar({
   notificationsTo?: string;
 }) {
   const { user, signOut } = useAuth();
+  const inHr = useLocation().pathname.startsWith('/hr');
   const [menuOpen, setMenuOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const [summary, setSummary] = useState<Notification[]>([]);
@@ -92,6 +93,12 @@ export function TopBar({
           {user.subDepartmentName ? ` · ${user.subDepartmentName}` : ''}
         </p>
       </div>
+
+      {user.portal === 'EMPLOYEE' && user.hrAccess && (
+        <Link to={inHr ? '/employee/dashboard' : '/hr/dashboard'} className="btn-secondary shrink-0 whitespace-nowrap">
+          {inHr ? 'My portal' : 'HR Portal'}
+        </Link>
+      )}
 
       <div className="hidden md:block">
         <BdClock />

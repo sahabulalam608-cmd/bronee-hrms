@@ -27,7 +27,7 @@ BASE = os.environ.get("BRONNE_BASE_URL", "http://127.0.0.1:4193")
 OUT = str(HERE / "screenshots")
 CHROME = find_chromium()
 
-HR = "hr@bronneltd.com"
+HR = "bronneltd@gmail.com"
 EMPLOYEE = "ismailhossainm712@gmail.com"
 
 results: list[tuple[str, bool, str]] = []

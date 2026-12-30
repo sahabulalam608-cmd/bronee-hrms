@@ -5,6 +5,7 @@
  * Sheets-sourced changes are validated before they are applied to D1.
  */
 
+import { canGrantHrAccess, cleanRosterName, rosterLabel } from '../../../shared/access';
 import { Hono } from 'hono';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { ATTENDANCE_BONUS_TIERS, ROLE_PERMISSIONS, SHEETS, type Role } from '../../../shared/constants';
@@ -190,6 +191,32 @@ hr.patch('/employees/:id', requirePermission('employee.edit'), async (c) => {
   return c.json({ ...existing, ...patch });
 });
 
+hr.post('/employees/:id/hr-access', requirePermission('employee.edit'), async (c) => {
+  if (!canGrantHrAccess(c.get('user').role)) {
+    return c.json({ error: 'FORBIDDEN', message: 'Only a Super Admin or HR Admin can change HR access.' }, 403);
+  }
+  const database = db(c.env);
+  const { id } = c.req.param();
+  const body = (await c.req.json().catch(() => ({}))) as { enabled?: boolean; until?: string | null };
+  const existing = await database.query.employees.findFirst({ where: eq(employees.id, id!) });
+  if (!existing) return c.json({ error: 'NOT_FOUND', message: 'Employee not found.' }, 404);
+  const hrAccess = body.enabled === true;
+  const hrAccessUntil = hrAccess && body.until ? body.until : null;
+  if (hrAccessUntil && !(new Date(hrAccessUntil).getTime() > Date.now())) {
+    return c.json({ error: 'BAD_REQUEST', field: 'until', message: 'Choose an end time in the future.' }, 400);
+  }
+  await database.update(employees).set({ hrAccess, hrAccessUntil }).where(eq(employees.id, id!));
+  await writeAudit(database, {
+    actor: c.get('user').fullName,
+    actorRole: c.get('user').role,
+    action: hrAccess ? 'employee.hr-access.grant' : 'employee.hr-access.revoke',
+    entity: 'employee',
+    entityId: id!,
+    after: hrAccessUntil ?? (hrAccess ? 'no end date' : 'removed'),
+  });
+  return c.json({ ...existing, hrAccess, hrAccessUntil });
+});
+
 /**
  * HR resets an employee's password.
  *
@@ -279,6 +306,10 @@ hr.post('/signups/:id', requirePermission('signup.approve'), async (c) => {
   if (!signup) return c.json({ error: 'NOT_FOUND', message: 'Application not found.' }, 404);
 
   const approved = body.decision === 'approve';
+  const joinsHr = approved && signup.departmentName === 'HR';
+  if (joinsHr && !canGrantHrAccess(c.get('user').role)) {
+    return c.json({ error: 'FORBIDDEN', message: 'Only a Super Admin or HR Admin can approve an HR account.' }, 403);
+  }
   const decidedAt = new Date().toISOString();
   const decidedBy = c.get('user').fullName;
   await database
@@ -327,9 +358,9 @@ hr.post('/signups/:id', requirePermission('signup.approve'), async (c) => {
       reportingManager: signup.reportingManager,
       joiningDate: signup.joiningDate,
       shiftCode: 'MORNING',
-      status: 'Approved',
-      portal: 'EMPLOYEE',
-      role: 'HR_VIEWER',
+      status: 'Active',
+      portal: joinsHr ? 'HR' : 'EMPLOYEE',
+      role: joinsHr ? 'HR_ADMIN' : 'HR_VIEWER',
       baseSalary: body.salary ?? null,
       allowances: 0,
       createdAt: new Date().toISOString(),
@@ -339,7 +370,7 @@ hr.post('/signups/:id', requirePermission('signup.approve'), async (c) => {
       email: signup.email,
       passwordHash: signup.passwordHash ?? '',
       employeeId,
-      role: 'HR_VIEWER',
+      role: joinsHr ? 'HR_ADMIN' : 'HR_VIEWER',
       status: 'Active',
       createdAt: new Date().toISOString(),
     });
@@ -561,6 +592,7 @@ hr.get('/rosters/:id/conflicts', requirePermission('roster.view'), async (c) => 
 hr.post('/rosters', requirePermission('roster.edit'), async (c) => {
   const database = db(c.env);
   const body = (await c.req.json().catch(() => ({}))) as {
+    name?: string | null;
     startDate?: string;
     endDate?: string;
     assignments?: Record<string, Record<string, string>>;
@@ -573,6 +605,7 @@ hr.post('/rosters', requirePermission('roster.edit'), async (c) => {
   await database.insert(rosters).values({
     id,
     version: existing.length + 1,
+    name: cleanRosterName(body.name),
     startDate: body.startDate,
     endDate: body.endDate,
     status: 'Draft',
@@ -614,6 +647,25 @@ hr.patch('/rosters/:id', requirePermission('roster.edit'), async (c) => {
     after: body.startDate && body.endDate ? `${body.startDate} → ${body.endDate}` : 'assignments updated',
   });
   return c.json(roster);
+});
+
+hr.patch('/rosters/:id/name', requirePermission('roster.edit'), async (c) => {
+  const database = db(c.env);
+  const body = (await c.req.json().catch(() => ({}))) as { name?: string };
+  const roster = await database.query.rosters.findFirst({ where: eq(rosters.id, c.req.param('id')!) });
+  if (!roster) return c.json({ error: 'NOT_FOUND', message: 'Roster not found.' }, 404);
+  const name = cleanRosterName(body.name);
+  await database.update(rosters).set({ name }).where(eq(rosters.id, roster.id));
+  await writeAudit(database, {
+    actor: c.get('user').fullName,
+    actorRole: c.get('user').role,
+    action: 'roster.rename',
+    entity: 'roster',
+    entityId: roster.id,
+    before: rosterLabel(roster),
+    after: rosterLabel({ ...roster, name }),
+  });
+  return c.json({ ...roster, name });
 });
 
 hr.delete('/rosters/:id', requirePermission('roster.edit'), async (c) => {

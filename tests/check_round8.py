@@ -88,7 +88,7 @@ with sync_playwright() as p:
 
     # ---------------- HR portal: serial numbering ----------------
     page.goto(f"{BASE}/login", wait_until="networkidle")
-    page.fill('input[name="email"]', "hr@bronneltd.com")
+    page.fill('input[name="email"]', "bronneltd@gmail.com")
     page.fill('input[name="password"]', "Bronne@2026")
     page.click('button[type="submit"]')
     page.wait_for_url(lambda url: "/login" not in url, timeout=15000)

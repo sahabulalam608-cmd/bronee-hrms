@@ -2,6 +2,7 @@
  * BRONNE HRMS — authentication routes.
  */
 
+import { hasHrAccess } from '../../../shared/access';
 import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
 import { hashPassword, randomOtp, randomToken, verifyPassword } from '../../../shared/crypto';
@@ -265,7 +266,8 @@ auth.post('/logout', async (c) => {
 });
 
 export function sessionUser(employee: typeof employees.$inferSelect) {
-  const role = employee.role as Role;
+  const hrAccess = hasHrAccess(employee);
+  const role = (hrAccess && employee.portal !== 'HR' ? 'SUPER_ADMIN' : employee.role) as Role;
   return {
     id: employee.id,
     employeeId: employee.employeeId,
@@ -283,7 +285,8 @@ export function sessionUser(employee: typeof employees.$inferSelect) {
     status: employee.status,
     portal: employee.portal,
     role,
-    permissions: employee.portal === 'HR' ? ROLE_PERMISSIONS[role] : [],
+    permissions: hrAccess ? ROLE_PERMISSIONS[role] : [],
+    hrAccess,
     profilePhotoUrl: null,
     baseSalary: employee.baseSalary ?? undefined,
   };

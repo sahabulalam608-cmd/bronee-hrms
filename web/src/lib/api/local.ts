@@ -60,6 +60,7 @@ import type {
   StaffingCheckRow,
   SyncStatus,
 } from './contract';
+import { canGrantHrAccess, cleanRosterName, hasHrAccess, rosterLabel } from '@shared/access';
 import { getSessionToken, loadDb, resetDb, saveDb, setSessionToken } from './store';
 import { SEED_CREDENTIALS } from '@/data/credentials';
 
@@ -94,12 +95,14 @@ function currentUser(db: DbShape): { user: SessionUser; employee: Employee } | n
   const session = db.sessions.find((s) => s.token === token);
   if (!session || new Date(session.expiresAt).getTime() < Date.now()) return null;
   const employee = db.employees.find((e) => e.id === session.employeeId);
-  if (!employee || employee.status !== 'Active') return null;
+  if (!employee || (employee.status !== 'Active' && employee.status !== 'Approved')) return null;
   return { user: toSessionUser(employee), employee };
 }
 
 function toSessionUser(employee: Employee): SessionUser {
-  const role = employee.role as Role;
+  const hrAccess = hasHrAccess(employee);
+  // a granted employee can do everything in the HR portal while the grant is live
+  const role = (hrAccess && employee.portal !== 'HR' ? 'SUPER_ADMIN' : employee.role) as Role;
   return {
     id: employee.id,
     employeeId: employee.employeeId,
@@ -117,7 +120,8 @@ function toSessionUser(employee: Employee): SessionUser {
     status: employee.status,
     portal: employee.portal,
     role,
-    permissions: employee.portal === 'HR' ? ROLE_PERMISSIONS[role] : [],
+    permissions: hrAccess ? ROLE_PERMISSIONS[role] : [],
+    hrAccess,
     profilePhotoUrl: employee.profilePhotoUrl ?? null,
     baseSalary: employee.baseSalary,
   };
@@ -217,7 +221,7 @@ const MUTATING_METHODS = new Set<string>([
   'submitLeave', 'submitRosterChangeRequest', 'requestOvertime', 'markNotificationRead',
   'markAllNotificationsRead', 'submitProfileCorrection', 'updateEmployee', 'hrResetPassword', 'decideSignup',
   'saveDepartment', 'reorderDepartments', 'saveDesignation', 'createRoster', 'updateRoster',
-  'deleteRoster',
+  'deleteRoster', 'renameRoster', 'setHrAccess',
   'publishRoster', 'sendRosterUpdate', 'reviewAttendance', 'decideLeave', 'decideOvertime',
   'publishPayroll', 'saveTask', 'saveAnnouncement', 'runSheetsSync', 'saveSettings',
   'decideRosterChange',
@@ -279,6 +283,11 @@ export function createLocalAdapter(): ApiClient {
         (s) => s.email.toLowerCase() === email && s.status === 'Pending',
       );
       if (existing) return { status: 'Pending' };
+      if (db.employees.some((e) => e.email.toLowerCase() === email)) {
+        fail('This email is already registered.', 'DUPLICATE', 'email');
+      }
+      // kept so the applicant can sign in once HR approves
+      setCredentialHash(email, await hashPassword(form.password));
 
       const applicationId = uid('sg');
       const mobile = normalizeBdMobile(form.mobile) ?? form.mobile.trim();
@@ -1206,6 +1215,22 @@ export function createLocalAdapter(): ApiClient {
       return employee;
     },
 
+    async setHrAccess(id, payload) {
+      const db = loadDb();
+      const user = requirePermission(db, 'employee.edit');
+      if (!canGrantHrAccess(user.role)) fail('Only a Super Admin or HR Admin can change HR access.', 'FORBIDDEN');
+      const employee = db.employees.find((e) => e.id === id);
+      if (!employee) fail('Employee not found.', 'NOT_FOUND');
+      if (payload.enabled && payload.until && new Date(payload.until).getTime() <= Date.now()) {
+        fail('Choose an end time in the future.', 'BAD_REQUEST', 'until');
+      }
+      employee.hrAccess = payload.enabled;
+      employee.hrAccessUntil = payload.enabled ? payload.until : null;
+      audit(db, user.fullName, user.role, payload.enabled ? 'employee.hr-access.grant' : 'employee.hr-access.revoke',
+        'employee', id, null, employee.hrAccessUntil ?? (payload.enabled ? 'no end date' : 'removed'));
+      return employee;
+    },
+
     /**
      * HR issues a one-time password reset code. The employee uses it to set a
      * new password, and only inside the next 30 minutes.
@@ -1249,6 +1274,11 @@ export function createLocalAdapter(): ApiClient {
       const user = requirePermission(db, 'signup.approve');
       const signup = db.signups.find((s) => s.id === id);
       if (!signup) fail('Application not found.', 'NOT_FOUND');
+
+      const joinsHr = payload.decision === 'approve' && signup.departmentName === 'HR';
+      if (joinsHr && !canGrantHrAccess(user.role)) {
+        fail('Only a Super Admin or HR Admin can approve an HR account.', 'FORBIDDEN');
+      }
 
       signup.status = payload.decision === 'approve' ? 'Approved' : 'Declined';
       signup.reviewNote = payload.note ?? null;
@@ -1295,9 +1325,9 @@ export function createLocalAdapter(): ApiClient {
           joiningDate: signup.joiningDate,
           shiftCode: 'MORNING',
           shiftName: SHIFT_BY_CODE.MORNING.name,
-          status: 'Approved',
-          portal: 'EMPLOYEE',
-          role: 'HR_VIEWER',
+          status: 'Active',
+          portal: joinsHr ? 'HR' : 'EMPLOYEE',
+          role: joinsHr ? 'HR_ADMIN' : 'HR_VIEWER',
           baseSalary: payload.salary ?? undefined,
           allowances: 0,
           createdAt: now(),
@@ -1438,6 +1468,7 @@ export function createLocalAdapter(): ApiClient {
       const user = requirePermission(db, 'roster.edit');
       const version: RosterSummary = {
         id: uid('roster'),
+        name: cleanRosterName(payload.name),
         version: db.rosterVersions.length + 1,
         startDate: payload.startDate,
         endDate: payload.endDate,
@@ -1468,6 +1499,17 @@ export function createLocalAdapter(): ApiClient {
       }
       writeAssignments(db, version, assignments);
       audit(db, user.fullName, user.role, 'roster.update', 'roster', version.id, null, 'assignments updated');
+      return version;
+    },
+
+    async renameRoster(versionId, name) {
+      const db = loadDb();
+      const user = requirePermission(db, 'roster.edit');
+      const version = db.rosterVersions.find((v) => v.id === versionId);
+      if (!version) fail('Roster not found.', 'NOT_FOUND');
+      const before = rosterLabel(version);
+      version.name = cleanRosterName(name);
+      audit(db, user.fullName, user.role, 'roster.rename', 'roster', version.id, before, rosterLabel(version));
       return version;
     },
 

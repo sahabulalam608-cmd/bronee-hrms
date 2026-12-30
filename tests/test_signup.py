@@ -187,7 +187,7 @@ def run() -> int:
         # ---------------- the row reached the sheet ----------------
         page.goto(f"{BASE}/login", wait_until="networkidle")
         page.wait_for_timeout(700)
-        page.fill('input[type="email"]', "hr@bronneltd.com")
+        page.fill('input[type="email"]', "bronneltd@gmail.com")
         page.fill('input[type="password"]', "Bronne@2026")
         page.click('button:has-text("Login")')
         page.wait_for_timeout(2200)

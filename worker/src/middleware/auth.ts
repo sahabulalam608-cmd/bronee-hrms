@@ -6,6 +6,7 @@
  * so the web app and the API always agree on who may do what.
  */
 
+import { hasHrAccess } from '../../../shared/access';
 import type { Context, Next } from 'hono';
 import { eq } from 'drizzle-orm';
 import { ROLE_PERMISSIONS, type Permission, type Role } from '../../../shared/constants';
@@ -70,13 +71,15 @@ export async function requireSession(
   const employee = await database.query.employees.findFirst({
     where: eq(employees.id, session.employeeId),
   });
-  if (!employee || employee.status !== 'Active') {
+  if (!employee || (employee.status !== 'Active' && employee.status !== 'Approved')) {
     return c.json({ error: 'FORBIDDEN', message: 'Your account is not active.' }, 403);
   }
 
+  const hrAccess = hasHrAccess(employee);
   c.set('user', {
     employeeId: employee.id,
-    role: employee.role as Role,
+    role: (hrAccess && employee.portal !== 'HR' ? 'SUPER_ADMIN' : employee.role) as Role,
+    hrAccess,
     email: employee.email,
     fullName: employee.fullName,
     portal: employee.portal as 'EMPLOYEE' | 'HR',
@@ -90,6 +93,7 @@ export interface AuthUser {
   email: string;
   fullName: string;
   portal: 'EMPLOYEE' | 'HR';
+  hrAccess: boolean;
 }
 
 /** Guard that requires a specific permission from the shared role matrix. */
@@ -113,7 +117,7 @@ export function requirePortal(portal: 'EMPLOYEE' | 'HR') {
   return async (c: Context<{ Bindings: Env; Variables: { user: AuthUser } }>, next: Next) => {
     const user = c.get('user');
     if (!user) return c.json({ error: 'UNAUTHORISED', message: 'Sign in to continue.' }, 401);
-    if (user.portal !== portal) {
+    if (portal === 'HR' ? !user.hrAccess : user.portal !== portal) {
       return c.json({ error: 'FORBIDDEN', message: 'This account cannot use that portal.' }, 403);
     }
     return next();

@@ -31,7 +31,7 @@ BASE = os.environ.get("BRONNE_BASE_URL", "http://127.0.0.1:4193")
 OUT = str(HERE / "screenshots")
 CHROME = find_chromium()
 
-HR = "hr@bronneltd.com"
+HR = "bronneltd@gmail.com"
 EMPLOYEE = "ismailhossainm712@gmail.com"
 NEW_PASSWORD = "Bronne@2026"
 OLD_PASSWORD = "Bronee" + "@2026"
@@ -286,8 +286,8 @@ def run_browser_checks() -> None:
         stale = [needle for needle in OLD_BRAND if needle in body]
         record("login: the old brand is nowhere on the sign-in page", not stale, "; ".join(stale))
         record(
-            "login: the demo box shows the new accounts and the new password",
-            HR in body and EMPLOYEE in body and NEW_PASSWORD in body,
+            "login: no demo account or password is shown",
+            HR not in body and EMPLOYEE not in body and NEW_PASSWORD not in body,
             body[-260:],
         )
 

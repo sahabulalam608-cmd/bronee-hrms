@@ -89,6 +89,9 @@ export interface Employee {
   profilePhotoUrl?: string | null;
   baseSalary?: number;
   allowances?: number;
+  /** HR portal access granted to an employee account; no end date means until removed. */
+  hrAccess?: boolean;
+  hrAccessUntil?: string | null;
   createdAt: string;
 }
 
@@ -197,6 +200,7 @@ export interface TeamRosterPayload {
 
 export interface RosterSummary {
   id: string;
+  name?: string | null;
   version: number;
   startDate: string;
   endDate: string;
@@ -461,6 +465,7 @@ export interface SessionUser {
   portal: 'EMPLOYEE' | 'HR';
   role: Role;
   permissions: Permission[];
+  hrAccess?: boolean;
   profilePhotoUrl?: string | null;
   baseSalary?: number;
 }

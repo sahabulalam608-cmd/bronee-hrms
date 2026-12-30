@@ -188,7 +188,7 @@ def run() -> int:
         # ---------------- 6: the decision reaches the sheet ----------------
         page.goto(f"{BASE}/login", wait_until="networkidle")
         page.wait_for_timeout(700)
-        page.fill('input[name="email"]', "hr@bronneltd.com")
+        page.fill('input[name="email"]', "bronneltd@gmail.com")
         page.fill('input[name="password"]', "Bronne@2026")
         page.click('button[type="submit"]')
         page.wait_for_timeout(2200)
@@ -226,7 +226,7 @@ def run() -> int:
         )
         record(
             "sheets: the decision is attributed to the reviewer",
-            "Sabrina Rahman" in sheet_body,
+            "Sabbir Ahmed Sezan" in sheet_body,
             "the reviewer is missing",
         )
         page.screenshot(path=f"{OUT}/round8-07-sheets.png", full_page=True)

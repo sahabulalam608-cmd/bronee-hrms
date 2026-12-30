@@ -29,6 +29,7 @@ import { csvFilename, DateRangeFilter, matchesEmployee } from '@/components/ui/d
 import { Alert, Input, Textarea } from '@/components/ui/forms';
 import { Avatar, Badge, PageHeader, SectionCard, StatCard } from '@/components/ui/primitives';
 import { DataTable, FilterBar, Tabs } from '@/components/ui/data';
+import { rosterLabel } from '@shared/access';
 import { ConfirmDialog, Modal, useToast } from '@/components/ui/overlay';
 import { SHIFTS } from '@shared/constants';
 import type {
@@ -68,6 +69,8 @@ export function RosterPage() {
   const [departmentFilter, setDepartmentFilter] = useState('all');
   const [saving, setSaving] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
+  const [rosterName, setRosterName] = useState('');
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [publishMode, setPublishMode] = useState<'now' | 'schedule'>('now');
   const [publishAt, setPublishAt] = useState(`${todayBD()}T09:00`);
   const [publishConfirm, setPublishConfirm] = useState(false);
@@ -338,6 +341,7 @@ export function RosterPage() {
       }
     }
     setEditingId(selected.id);
+    setRosterName(selected.name ?? '');
     setStartDate(selected.startDate);
     setEndDate(selected.endDate);
     setAssignments(next);
@@ -376,6 +380,7 @@ export function RosterPage() {
     setSaving(true);
     try {
       const created = await api.createRoster({
+        name: mode === 'edit' ? selected.name : null,
         startDate: selected.startDate,
         endDate: selected.endDate,
         assignments: next,
@@ -412,6 +417,8 @@ export function RosterPage() {
     try {
       if (editingId) {
         await api.updateRoster(editingId, next, { startDate, endDate });
+        await api.renameRoster(editingId, rosterName);
+        setRosterName('');
         toast.success('Draft updated', `Version ${selected?.version ?? ''} saved.`);
         setCreateOpen(false);
         setEditingId(null);
@@ -421,7 +428,8 @@ export function RosterPage() {
         reloadEntries();
         return;
       }
-      const created = await api.createRoster({ startDate, endDate, assignments: next });
+      const created = await api.createRoster({ name: rosterName, startDate, endDate, assignments: next });
+      setRosterName('');
       toast.success('Roster created', `Version ${created.version} saved as a draft.`);
       setCreateOpen(false);
       setEditingId(null);
@@ -432,6 +440,18 @@ export function RosterPage() {
       toast.error('Could not save the roster', err instanceof Error ? err.message : undefined);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function saveName() {
+    if (!renaming) return;
+    try {
+      await api.renameRoster(renaming.id, renaming.name);
+      toast.success('Roster name saved');
+      setRenaming(null);
+      reload();
+    } catch (err) {
+      toast.error('Could not rename the roster', err instanceof Error ? err.message : undefined);
     }
   }
 
@@ -510,7 +530,20 @@ export function RosterPage() {
       key: 'version',
       header: 'Version',
       render: (version: VersionRow) => (
-        <span className="text-[13.5px] font-semibold text-ink">v{version.version}</span>
+        <span className="flex items-center gap-1.5">
+          <span className="text-[13.5px] font-semibold text-ink">{rosterLabel(version)}</span>
+          <button
+            type="button"
+            className="btn-icon"
+            aria-label={`Rename ${rosterLabel(version)}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setRenaming({ id: version.id, name: version.name ?? '' });
+            }}
+          >
+            <Pencil size={14} />
+          </button>
+        </span>
       ),
     },
     {
@@ -747,7 +780,7 @@ export function RosterPage() {
                     : 'border-line bg-surface text-ink-soft hover:bg-surface-sunken'
                 }`}
               >
-                v{version.version} · {version.status}
+                {rosterLabel(version)} · {version.status}
               </button>
             ))}
           </div>
@@ -1132,8 +1165,34 @@ export function RosterPage() {
 
       {/* ---------------- create modal ---------------- */}
       <Modal
+        open={Boolean(renaming)}
+        onClose={() => setRenaming(null)}
+        title="Rename roster"
+        footer={
+          <>
+            <button type="button" className="btn-secondary" onClick={() => setRenaming(null)}>
+              Cancel
+            </button>
+            <button type="button" className="btn-primary" onClick={() => void saveName()}>
+              Save name
+            </button>
+          </>
+        }
+      >
+        <Input
+          label="Roster name (leave empty to use the version number only)"
+          maxLength={60}
+          value={renaming?.name ?? ''}
+          onChange={(e) => setRenaming((prev) => (prev ? { ...prev, name: e.target.value } : prev))}
+        />
+      </Modal>
+
+      <Modal
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        onClose={() => {
+          setCreateOpen(false);
+          setRosterName('');
+        }}
         title={editingId ? 'Edit roster draft' : 'Create roster'}
         description={
           editingId
@@ -1143,7 +1202,7 @@ export function RosterPage() {
         size="xl"
         footer={
           <>
-            <button type="button" className="btn-secondary" onClick={() => setCreateOpen(false)} disabled={saving}>
+            <button type="button" className="btn-secondary" onClick={() => { setCreateOpen(false); setRosterName(''); }} disabled={saving}>
               Cancel
             </button>
             <button type="button" className="btn-primary" onClick={() => void createRoster()} disabled={saving}>
@@ -1153,6 +1212,13 @@ export function RosterPage() {
         }
       >
         <div className="space-y-4">
+          <Input
+            label="Roster name (optional)"
+            placeholder="Eid Roster"
+            maxLength={60}
+            value={rosterName}
+            onChange={(e) => setRosterName(e.target.value)}
+          />
           <div className="grid gap-3 sm:grid-cols-2">
             <Input
               label="Start date"

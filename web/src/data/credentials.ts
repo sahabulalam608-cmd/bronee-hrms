@@ -4,12 +4,12 @@
  * user-supplied passwords with the same algorithm (shared/crypto.ts).
  */
 export const SEED_CREDENTIALS: { employeeId: string; email: string; passwordHash: string }[] = [
-  { employeeId: 'emp-hr-admin', email: 'hr@bronneltd.com', passwordHash: 'pbkdf2$100000$F40EGnv16svkf7JpUQp+9g==$e8Y8mzR/zpiVji37qHp/VghvMtMzK3Xwjs+0NKFLc5o=' },
+  { employeeId: 'emp-hr-admin', email: 'bronneltd@gmail.com', passwordHash: 'pbkdf2$100000$F40EGnv16svkf7JpUQp+9g==$e8Y8mzR/zpiVji37qHp/VghvMtMzK3Xwjs+0NKFLc5o=' },
   { employeeId: 'emp-farhana', email: 'farhana.bronne@gmail.com', passwordHash: 'pbkdf2$100000$dkVD2Ujbm25egRPAJO1d3w==$BvifASmlKB1tWoq8JMc9uxhkoqU6+7I1CT3Bvue+wi4=' },
   { employeeId: 'emp-nusrat', email: 'nusrat.bronne@gmail.com', passwordHash: 'pbkdf2$100000$mR3avf9L107fx7R80mpTQg==$7y+o3uCuvUgw+SmbFBd1tOvYQE4wVuyiRCG9dWkyzrY=' },
   { employeeId: 'emp-ismail', email: 'ismailhossainm712@gmail.com', passwordHash: 'pbkdf2$100000$3vAEmKXz930CsLuPwlKzjQ==$RD9/C/fUZYCyUTvxwUU2qKQdeUV5G2RmrfBtT7IzT1E=' },
-  { employeeId: 'emp-mayin', email: 'chinexbd3@gmail.com', passwordHash: 'pbkdf2$100000$JyZ4bgSZcMjwSDTLO8H5aA==$ERritwKT4iHMMYYuIEyJlFBASx8CneyPqWnXaOWx1xg=' },
-  { employeeId: 'emp-sabbir', email: 'bronneltd@gmail.com', passwordHash: 'pbkdf2$100000$rWZyhbPKS8Ec3BaNESkYaQ==$rYg2pkATQ7ilKgbgWJad7JFvMdfkZ6q3V7YsbPmhXx4=' },
+  { employeeId: 'emp-mayin', email: 'myindemo@gmail.com', passwordHash: 'pbkdf2$100000$JyZ4bgSZcMjwSDTLO8H5aA==$ERritwKT4iHMMYYuIEyJlFBASx8CneyPqWnXaOWx1xg=' },
+  { employeeId: 'emp-sabbir', email: 'sabbir.ahmed@bronneltd.com', passwordHash: 'pbkdf2$100000$rWZyhbPKS8Ec3BaNESkYaQ==$rYg2pkATQ7ilKgbgWJad7JFvMdfkZ6q3V7YsbPmhXx4=' },
   { employeeId: 'emp-sanjida', email: 'sanjidaaktersampa005@gmail.com', passwordHash: 'pbkdf2$100000$BNI6+mGAioGdNN+SMTQf6Q==$0fQqtW5iEtP/fVf8A+zqlfdusHP0nZ9rfBX5NCXW/Lg=' },
   { employeeId: 'emp-ashif', email: 'alashif.official@gmail.com', passwordHash: 'pbkdf2$100000$755I3eQTm00Jy49sJIT+Gg==$e3SDzO+nP29V+Kf2maxKgkSyN2SL6aaUvUNMtRoVW/o=' },
   { employeeId: 'emp-rabbi', email: 'rabbihossain255@gmail.com', passwordHash: 'pbkdf2$100000$5egLwbDDI1Byca5HvHHobg==$uTwzq+x39YVx8fWco5XNAGMhQO4S8FXLpE5KDikeDYQ=' },

@@ -184,6 +184,9 @@ export function createHttpAdapter(): ApiClient {
         method: 'PATCH',
         body: { assignments, ...(window ?? {}) },
       }),
+    renameRoster: (versionId, name) =>
+      request(`/hr/rosters/${versionId}/name`, { method: 'PATCH', body: { name } }),
+    setHrAccess: (id, payload) => request(`/hr/employees/${id}/hr-access`, { method: 'POST', body: payload }),
     deleteRoster: (versionId) =>
       request<{ deleted: boolean }>(`/hr/rosters/${versionId}`, { method: 'DELETE' }),
     publishRoster: (versionId, mode, publishAt) =>

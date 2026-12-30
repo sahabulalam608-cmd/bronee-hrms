@@ -364,7 +364,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
 };
 
 /** The Super Admin is always an HR — never anyone else (§1). */
-export const SUPER_ADMIN_EMAIL = 'hr@bronneltd.com';
+export const SUPER_ADMIN_EMAIL = 'bronneltd@gmail.com';
 
 /* ------------------------------------------------------------------ *
  * Module registry (§15 HR portal navigation)

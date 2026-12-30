@@ -23,7 +23,7 @@ BASE = os.environ.get("BRONNE_BASE_URL", "http://127.0.0.1:4192")
 OUT = str(Path(__file__).resolve().parent / "screenshots")
 CHROME = find_chromium()
 
-HR = "hr@bronneltd.com"
+HR = "bronneltd@gmail.com"
 EMPLOYEE = "ismailhossainm712@gmail.com"
 OLD_PASSWORD = "Bronne@2026"
 NEW_PASSWORD = "Bronne@2027Reset"

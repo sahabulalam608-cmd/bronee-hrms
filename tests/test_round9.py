@@ -165,7 +165,7 @@ def run() -> int:
             )
 
         # the error alerts stay — they report a real failure
-        sign_in(page, "hr@bronneltd.com")
+        sign_in(page, "bronneltd@gmail.com")
         page.goto(f"{BASE}/hr/departments", wait_until="networkidle")
         page.wait_for_timeout(1500)
         body = page.inner_text("body")

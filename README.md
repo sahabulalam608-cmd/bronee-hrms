@@ -40,11 +40,11 @@ password):
 
 | Account | Email | Password | Portal |
 |---|---|---|---|
-| Super Admin | `hr@bronneltd.com` | `Bronne@2026` | HR & Management |
+| Super Admin | `bronneltd@gmail.com` | `Bronne@2026` | HR & Management |
 | Employee | `ismailhossainm712@gmail.com` | `Bronne@2026` | Employee |
 
-Other real BRONNE accounts in the dataset: `chinexbd3@gmail.com` (Mayin Bhuiyan),
-`bronneltd@gmail.com` (Sabbir Ahmed), `sanjidaaktersampa005@gmail.com`,
+Other real BRONNE accounts in the dataset: `myindemo@gmail.com` (Md. Omar Faruq Myin Bhuiyan),
+`sabbir.ahmed@bronneltd.com` (Sabbir Ahmed), `sanjidaaktersampa005@gmail.com`,
 `alashif.official@gmail.com`, `rabbihossain255@gmail.com`.
 
 > The demo password is shown on the sign-in page only while `VITE_API_MODE=local`.

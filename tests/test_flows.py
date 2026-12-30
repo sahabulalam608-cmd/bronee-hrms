@@ -138,7 +138,7 @@ def run() -> int:
 
         # ============ HR FLOWS ============
         sign_out(page)
-        sign_in(page, "hr@bronneltd.com")
+        sign_in(page, "bronneltd@gmail.com")
         record("HR signs in", "/hr/" in page.url, page.url)
 
         # --- approvals: approve a pending leave ---

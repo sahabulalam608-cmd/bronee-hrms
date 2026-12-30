@@ -8,6 +8,8 @@ import { approvalTone } from '@/lib/status';
 import { Alert, Input, Select } from '@/components/ui/forms';
 import { Avatar, Badge, PageHeader, SectionCard, StatCard } from '@/components/ui/primitives';
 import { DataTable, FilterBar, SearchInput } from '@/components/ui/data';
+import { canGrantHrAccess, hasHrAccess } from '@shared/access';
+import { useAuth } from '@/features/auth/AuthProvider';
 import { Modal, useToast } from '@/components/ui/overlay';
 import { ACCOUNT_STATUS, SHIFTS } from '@shared/constants';
 import type { Department, Employee, PasswordResetTicket } from '@shared/types';
@@ -44,6 +46,21 @@ export function EmployeesPage() {
   const [ticket, setTicket] = useState<PasswordResetTicket | null>(null);
   const [resetting, setResetting] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [accessUntil, setAccessUntil] = useState('');
+  const { user } = useAuth();
+
+  async function changeHrAccess(enabled: boolean) {
+    if (!editing) return;
+    try {
+      const until = enabled && accessUntil ? new Date(accessUntil).toISOString() : null;
+      const saved = await api.setHrAccess(editing.id, { enabled, until });
+      setEditing({ ...editing, hrAccess: saved.hrAccess, hrAccessUntil: saved.hrAccessUntil });
+      toast.success(enabled ? 'HR portal access given' : 'HR portal access removed');
+      reload();
+    } catch (err) {
+      toast.error('Could not change HR access', err instanceof Error ? err.message : undefined);
+    }
+  }
 
   const { data: employees, loading, error, reload } = useAsync<Employee[]>(() => api.hrEmployees(), []);
   const { data: departments } = useAsync<Department[]>(() => api.hrDepartments(), []);
@@ -102,6 +119,7 @@ export function EmployeesPage() {
   }, [employees]);
 
   function openEdit(employee: EmployeeRow) {
+    setAccessUntil('');
     setEditing(employee);
     setDraft({
       fullName: employee.fullName,
@@ -468,6 +486,34 @@ export function EmployeesPage() {
               value={draft.joiningDate}
               onChange={(e) => setDraft({ ...draft, joiningDate: e.target.value })}
             />
+          </div>
+        )}
+        {editing && editing.portal !== 'HR' && user && canGrantHrAccess(user.role) && (
+          <div className="mt-4 space-y-3 rounded-xl border border-line p-4">
+            <p className="text-[13.5px] font-semibold text-ink">HR portal access</p>
+            <p className="text-[12.5px] text-ink-muted">
+              {!hasHrAccess(editing)
+                ? 'Off. While on, this person can do everything in the HR portal.'
+                : editing.hrAccessUntil
+                  ? `On until ${new Date(editing.hrAccessUntil).toLocaleString('en-GB', { timeZone: 'Asia/Dhaka' })}.`
+                  : 'On with no end date.'}
+            </p>
+            <Input
+              label="Access ends (leave empty for no end date)"
+              type="datetime-local"
+              value={accessUntil}
+              onChange={(e) => setAccessUntil(e.target.value)}
+            />
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="btn-primary" onClick={() => void changeHrAccess(true)}>
+                {hasHrAccess(editing) ? 'Update access' : 'Give access'}
+              </button>
+              {hasHrAccess(editing) && (
+                <button type="button" className="btn-secondary" onClick={() => void changeHrAccess(false)}>
+                  Remove access
+                </button>
+              )}
+            </div>
           </div>
         )}
       </Modal>

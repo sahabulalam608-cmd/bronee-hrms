@@ -185,7 +185,7 @@ def run() -> int:
         page.screenshot(path=f"{OUT}/round10-03-clocked.png", full_page=True)
 
         # ---------------- 3: the shift set ----------------
-        sign_in(page, "hr@bronneltd.com")
+        sign_in(page, "bronneltd@gmail.com")
         page.goto(f"{BASE}/hr/roster", wait_until="networkidle")
         page.wait_for_timeout(2200)
         body = page.inner_text("body")

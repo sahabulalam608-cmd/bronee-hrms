@@ -273,6 +273,7 @@ export function ApprovalsPage() {
           confirm === 'approve' ? (
             <>
               {reviewing?.fullName} will be able to sign in immediately after approval.
+              {reviewing?.departmentName === 'HR' && <> This account will open the HR portal with HR Admin access.</>}
               {salary.trim() !== '' && (
                 <> The recorded monthly salary is {formatMoney(Number(salary) || 0)} and stays visible to HR only.</>
               )}

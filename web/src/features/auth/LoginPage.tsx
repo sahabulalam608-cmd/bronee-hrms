@@ -7,7 +7,6 @@ import { Input } from '@/components/ui/forms';
 import { Alert } from '@/components/ui/forms';
 import { useToast } from '@/components/ui/overlay';
 import { useAuth } from './AuthProvider';
-import { IS_DEMO } from '@/lib/api';
 
 export function LoginPage() {
   const [email, setEmail] = useState('');
@@ -126,20 +125,6 @@ export function LoginPage() {
         </Link>
       </div>
 
-      {IS_DEMO && (
-        <div className="mt-6 rounded-xl border border-line bg-surface-sunken px-4 py-3.5">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-faint">
-            Demo access
-          </p>
-          <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-muted">
-            <span className="font-medium text-ink">hr@bronneltd.com</span> — Super Admin (HR portal)
-            <br />
-            <span className="font-medium text-ink">ismailhossainm712@gmail.com</span> — Employee portal
-            <br />
-            <span className="font-medium text-ink">Password: Bronne@2026</span>
-          </p>
-        </div>
-      )}
     </AuthLayout>
   );
 }

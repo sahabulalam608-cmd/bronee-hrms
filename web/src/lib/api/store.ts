@@ -23,11 +23,34 @@ function safeParse<T>(raw: string | null, fallback: T): T {
   }
 }
 
+/** Move already-saved demo accounts to their new login details; all other data stays. */
+function upgradeAccounts(db: DbShape): void {
+  const changes = [
+    // order matters: free the address before the HR account takes it
+    { id: 'emp-sabbir', from: 'bronneltd@gmail.com', patch: { email: 'sabbir.ahmed@bronneltd.com' } },
+    { id: 'emp-hr-admin', from: 'hr@bronneltd.com', patch: { email: 'bronneltd@gmail.com', fullName: 'Sabbir Ahmed Sezan' } },
+    {
+      id: 'emp-mayin',
+      from: 'chinexbd3@gmail.com',
+      patch: { email: 'myindemo@gmail.com', fullName: 'Md. Omar Faruq Myin Bhuiyan', designation: 'Head of Sales & Operation' },
+    },
+  ];
+  let changed = false;
+  for (const { id, from, patch } of changes) {
+    const employee = db.employees.find((e) => e.id === id && e.email === from);
+    if (!employee) continue;
+    Object.assign(employee, patch);
+    changed = true;
+  }
+  if (changed) saveDb(db);
+}
+
 export function loadDb(): DbShape {
   if (cache) return cache;
   const stored = safeParse<DbShape | null>(localStorage.getItem(DB_KEY), null);
   if (stored && Array.isArray(stored.employees) && stored.employees.length) {
     cache = stored;
+    upgradeAccounts(cache);
     return cache;
   }
   cache = buildSeedDb();

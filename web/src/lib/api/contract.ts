@@ -145,6 +145,7 @@ export interface ApiClient {
   hrDashboard(): Promise<HrDashboard>;
   hrEmployees(): Promise<Employee[]>;
   updateEmployee(id: string, payload: Partial<Employee>): Promise<Employee>;
+  setHrAccess(id: string, payload: { enabled: boolean; until: string | null }): Promise<Employee>;
   /** HR issues a one-time password reset code for an employee. */
   hrResetPassword(employeeId: string, origin?: string): Promise<PasswordResetTicket>;
   hrSignups(): Promise<PendingSignup[]>;
@@ -156,12 +157,14 @@ export interface ApiClient {
   saveDesignation(payload: { id?: string; name: string; departmentId: string | null; active: boolean }): Promise<Designation>;
   hrRosterVersions(): Promise<RosterSummary[]>;
   hrRosterEntries(versionId: string): Promise<RosterEntry[]>;
-  createRoster(payload: { startDate: string; endDate: string; assignments: Record<string, Record<string, string>> }): Promise<RosterSummary>;
+  createRoster(payload: { name?: string | null; startDate: string; endDate: string; assignments: Record<string, Record<string, string>> }): Promise<RosterSummary>;
   updateRoster(
     versionId: string,
     assignments: Record<string, Record<string, string>>,
     window?: { startDate: string; endDate: string },
   ): Promise<RosterSummary>;
+  /** Any version, published ones included, can be renamed; an empty name clears it. */
+  renameRoster(versionId: string, name: string): Promise<RosterSummary>;
   /** A draft roster can be removed; a published one is never deleted. */
   deleteRoster(versionId: string): Promise<{ deleted: boolean }>;
   publishRoster(versionId: string, mode: 'now' | 'schedule', publishAt?: string): Promise<{ version: RosterSummary; notified: string[] }>;

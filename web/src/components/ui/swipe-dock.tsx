@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 
 interface Bar {
   el: HTMLElement;
@@ -9,6 +10,25 @@ interface Bar {
   offset: number;
 }
 
+function sameBars(a: Bar[], b: Bar[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const x = a[i];
+    const y = b[i];
+    if (
+      x.el !== y.el ||
+      x.left !== y.left ||
+      x.width !== y.width ||
+      x.top !== y.top ||
+      x.thumb !== y.thumb ||
+      x.offset !== y.offset
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * A faint swipe bar floating over every sideways-scrolling area on screen, so
  * nobody has to travel to the bottom of a long table to move it left or right.
@@ -16,16 +36,40 @@ interface Bar {
 export function SwipeDock() {
   const [bars, setBars] = useState<Bar[]>([]);
   const drag = useRef<{ el: HTMLElement; x: number; from: number; ratio: number } | null>(null);
+  const { pathname } = useLocation();
 
   useEffect(() => {
     let frame = 0;
-    const measure = () => {
+    let dirty = true;
+    let scanned = false;
+    let scrollers: HTMLElement[] = [];
+    const observed = new Set<Element>();
+    const resizeObserver = new ResizeObserver(() => schedule(true));
+
+    const observe = (el: Element) => {
+      if (observed.has(el)) return;
+      observed.add(el);
+      resizeObserver.observe(el);
+    };
+
+    function measure() {
       frame = 0;
-      const root: ParentNode = document.querySelector('[role="dialog"]') ?? document.querySelector('main') ?? document;
+      if (!scanned || dirty) {
+        const root =
+          document.querySelector<HTMLElement>('[role="dialog"]') ??
+          document.querySelector<HTMLElement>('main');
+        const searchRoot: ParentNode = root ?? document;
+        scrollers = Array.from(searchRoot.querySelectorAll<HTMLElement>('.overflow-x-auto:not(.no-scrollbar)'));
+        if (root) observe(root);
+        scrollers.forEach(observe);
+        dirty = false;
+        scanned = true;
+      }
       const phoneNav = window.matchMedia('(max-width: 1023px)').matches ? 72 : 8;
       const floor = window.innerHeight - phoneNav;
       const next: Bar[] = [];
-      root.querySelectorAll<HTMLElement>('.overflow-x-auto:not(.no-scrollbar)').forEach((el) => {
+      scrollers.forEach((el) => {
+        if (!el.isConnected) return;
         if (el.scrollWidth - el.clientWidth < 4) return;
         const box = el.getBoundingClientRect();
         if (box.width === 0 || box.top > floor - 80 || box.bottom < 130) return;
@@ -40,22 +84,32 @@ export function SwipeDock() {
           offset: (el.scrollLeft / (el.scrollWidth - el.clientWidth)) * (width - thumb),
         });
       });
-      setBars((prev) => (prev.length === 0 && next.length === 0 ? prev : next));
-    };
-    const schedule = () => {
-      frame ||= requestAnimationFrame(measure);
-    };
-    schedule();
-    window.addEventListener('scroll', schedule, true);
-    window.addEventListener('resize', schedule);
-    const timer = window.setInterval(schedule, 400); // data and route changes
+      setBars((prev) => (sameBars(prev, next) ? prev : next));
+    }
+
+    function schedule(full = false) {
+      if (full) dirty = true;
+      if (frame === 0) frame = requestAnimationFrame(measure);
+    }
+
+    // Re-measure when something actually changes (DOM, resize, scroll, route)
+    // instead of polling on a timer.
+    schedule(true);
+    const observer = new MutationObserver(() => schedule(true));
+    observer.observe(document.body, { childList: true, subtree: true });
+    const onScroll = () => schedule();
+    const onResize = () => schedule(true);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onResize);
+
     return () => {
       cancelAnimationFrame(frame);
-      window.clearInterval(timer);
-      window.removeEventListener('scroll', schedule, true);
-      window.removeEventListener('resize', schedule);
+      observer.disconnect();
+      resizeObserver.disconnect();
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', onResize);
     };
-  }, []);
+  }, [pathname]);
 
   return (
     <>

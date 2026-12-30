@@ -22,6 +22,34 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+function sameUser(a: SessionUser | null, b: SessionUser | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.id === b.id &&
+    a.employeeId === b.employeeId &&
+    a.fullName === b.fullName &&
+    a.email === b.email &&
+    a.designation === b.designation &&
+    a.departmentId === b.departmentId &&
+    a.departmentName === b.departmentName &&
+    a.subDepartmentId === b.subDepartmentId &&
+    a.subDepartmentName === b.subDepartmentName &&
+    a.reportingManager === b.reportingManager &&
+    a.joiningDate === b.joiningDate &&
+    a.shiftCode === b.shiftCode &&
+    a.shiftName === b.shiftName &&
+    a.status === b.status &&
+    a.portal === b.portal &&
+    a.role === b.role &&
+    Boolean(a.hrAccess) === Boolean(b.hrAccess) &&
+    (a.profilePhotoUrl ?? null) === (b.profilePhotoUrl ?? null) &&
+    a.baseSalary === b.baseSalary &&
+    a.permissions.length === b.permissions.length &&
+    a.permissions.every((permission, index) => permission === b.permissions[index])
+  );
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [loading, setLoading] = useState(true);
@@ -30,7 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       const me = await api.me();
-      setUser(me);
+      setUser((prev) => (sameUser(prev, me) ? prev : me));
     } catch {
       setUser(null);
     } finally {

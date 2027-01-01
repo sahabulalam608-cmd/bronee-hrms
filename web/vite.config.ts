@@ -31,9 +31,9 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,svg,webp,woff2}'],
         navigateFallback: '/index.html',
-        // A new build waits until the user confirms Refresh; the generated
-        // worker listens for SKIP_WAITING. The active worker claims the page.
-        skipWaiting: false,
+        // One-time migration release: activate immediately so installed apps
+        // running the previous auto-update build load the new prompt UI.
+        skipWaiting: true,
         clientsClaim: true,
         cleanupOutdatedCaches: true,
         runtimeCaching: [

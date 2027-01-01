@@ -5,6 +5,7 @@
  * Enable with `VITE_API_MODE=http` and `VITE_API_BASE_URL=https://<worker>`.
  */
 
+import { DEPARTMENTS, SHIFT_BY_CODE, type ShiftCode } from '@shared/constants';
 import type {
   Announcement,
   AttendanceRecord,
@@ -43,6 +44,56 @@ import type {
 
 const BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '';
 const TOKEN_KEY = 'bronne.hrms.session';
+
+const employeeIndex = new Map<string, Record<string, unknown>>();
+
+function departmentName(id: unknown): string | null {
+  return DEPARTMENTS.find((d) => d.id === id)?.name ?? null;
+}
+
+function shiftLabel(code: unknown): string | null {
+  return typeof code === 'string' ? SHIFT_BY_CODE[code as ShiftCode]?.name ?? code : null;
+}
+
+/** Fill derived display fields the Worker stores by id/code, matching the local adapter. */
+function enrich(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(enrich);
+  if (!value || typeof value !== 'object') return value;
+  const obj = value as Record<string, unknown>;
+  for (const [key, item] of Object.entries(obj)) obj[key] = enrich(item);
+
+  if (typeof obj.id === 'string' && typeof obj.employeeId === 'string' && typeof obj.fullName === 'string') {
+    employeeIndex.set(obj.id, obj);
+    employeeIndex.set(obj.employeeId, obj);
+  }
+  const person = typeof obj.employeeId === 'string' ? employeeIndex.get(obj.employeeId) : undefined;
+
+  if (obj.shiftCode && (obj.shiftName === undefined || obj.shiftName === obj.shiftCode)) {
+    obj.shiftName = shiftLabel(obj.shiftCode);
+  }
+  if (obj.departmentId && (obj.departmentName === undefined || obj.departmentName === '')) {
+    obj.departmentName = departmentName(obj.departmentId) ?? (person?.departmentName as string | undefined) ?? '';
+  }
+  if (obj.subDepartmentId && obj.subDepartmentName === undefined) {
+    obj.subDepartmentName = departmentName(obj.subDepartmentId);
+  }
+  if (person) {
+    if (obj.employeeName === undefined) obj.employeeName = person.fullName;
+    if (obj.employeeCode === undefined) obj.employeeCode = person.employeeId;
+    if (obj.designation === undefined) obj.designation = person.designation;
+    if (obj.email === undefined) obj.email = person.email;
+    if ((obj.departmentName === undefined || obj.departmentName === '') && person.departmentName) {
+      obj.departmentName = person.departmentName;
+    }
+    if (!obj.shiftCode && person.shiftCode) {
+      obj.shiftCode = person.shiftCode;
+      obj.shiftName = shiftLabel(person.shiftCode);
+    } else if (obj.shiftName === undefined && person.shiftName) {
+      obj.shiftName = person.shiftName;
+    }
+  }
+  return obj;
+}
 
 function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
@@ -99,7 +150,7 @@ async function request<T>(
       err.field,
     );
   }
-  return payload as T;
+  return enrich(payload) as T;
 }
 
 export function createHttpAdapter(): ApiClient {

@@ -48,7 +48,11 @@ import type { Env } from '../env';
 const employee = new Hono<{ Bindings: Env; Variables: { user: any } }>();
 
 employee.use('*', requireSession);
-employee.use('*', requirePortal('EMPLOYEE'));
+// Notifications are read by the shared top bar and HR layout as well.
+employee.use('*', (c, next) => {
+  if (c.req.path.includes('/notifications')) return next();
+  return requirePortal('EMPLOYEE')(c, next);
+});
 
 const ACTIVE_EMPLOYEE = { portal: 'EMPLOYEE' as const };
 

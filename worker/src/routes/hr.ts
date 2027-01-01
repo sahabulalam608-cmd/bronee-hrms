@@ -1294,7 +1294,17 @@ hr.post('/tasks', requirePermission('task.manage'), async (c) => {
 
 hr.get('/announcements', requirePermission('announcement.send'), async (c) => {
   const database = db(c.env);
-  return c.json(await database.query.announcements.findMany({ orderBy: desc(announcements.createdAt) }));
+  const [rows, recipients] = await Promise.all([
+    database.query.announcements.findMany({ orderBy: desc(announcements.createdAt) }),
+    database.query.announcementRecipients.findMany(),
+  ]);
+  const byAnnouncement = new Map<string, string[]>();
+  for (const recipient of recipients) {
+    const list = byAnnouncement.get(recipient.announcementId) ?? [];
+    list.push(recipient.employeeId);
+    byAnnouncement.set(recipient.announcementId, list);
+  }
+  return c.json(rows.map((row) => ({ ...row, recipients: byAnnouncement.get(row.id) ?? [] })));
 });
 
 hr.post('/announcements', requirePermission('announcement.send'), async (c) => {

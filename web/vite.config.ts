@@ -7,9 +7,9 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
-      // The registration is done by the app itself (see src/main.tsx), so the
-      // page can reload itself as soon as a new service worker takes over.
+      registerType: 'prompt',
+      // The registration is done by the app itself (see src/main.tsx): a new
+      // worker waits for the user to press Refresh on the update prompt.
       injectRegister: false,
       includeAssets: ['favicon.svg', 'logo.png', 'icons/icon-192.png', 'icons/icon-512.png'],
       manifest: {
@@ -31,9 +31,9 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,svg,webp,woff2}'],
         navigateFallback: '/index.html',
-        // A new build takes over at once and claims the open tabs, so a
-        // reload always brings the latest version.
-        skipWaiting: true,
+        // A new build waits until the user confirms Refresh; the generated
+        // worker listens for SKIP_WAITING. The active worker claims the page.
+        skipWaiting: false,
         clientsClaim: true,
         cleanupOutdatedCaches: true,
         runtimeCaching: [

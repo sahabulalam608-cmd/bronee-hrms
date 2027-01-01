@@ -1,5 +1,6 @@
 import { Suspense, lazy } from 'react';
 import { SwipeDock } from '@/components/ui/swipe-dock';
+import { UpdatePrompt } from '@/components/ui/update-prompt';
 import { ViewToggle } from '@/components/ui/view-toggle';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from '@/features/auth/AuthProvider';
@@ -79,6 +80,7 @@ export default function App() {
       <AuthProvider>
         <SwipeDock />
         <ViewToggle />
+        <UpdatePrompt />
         <Suspense fallback={<PageLoader />}>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
